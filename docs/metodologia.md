@@ -41,5 +41,24 @@ O SICAR público não informa a data em que cada imóvel mudou de etapa. A parti
 ## Verificação para crédito
 Cada perfil vira um ponto de atenção de nível alto, atenção ou informativo, com a fonte. Alto: cadastro cancelado ou suspenso, sobreposição com área embargada ou terra indígena. O resultado do imóvel é o do ponto mais grave. Códigos de estados fora do índice são buscados ao vivo e recebem o aviso de que os indicadores ambientais não foram verificados. A verificação não substitui as consultas exigidas pelas normas de crédito rural.
 
+## Fiscalização do IBAMA
+
+Os embargos vigentes (sem cancelamento nem desembargo, com polígono) e os autos de infração não cancelados, com ponto, vêm dos dados abertos do IBAMA e são lidos toda semana ([ADR 002](adr/002-fontes-externas.md)).
+
+| Perfil | Regra | Peso |
+|---|---|---|
+| Embargo do IBAMA no limite | Polígono de embargo com pelo menos 0,1 ha em comum com o limite | 20 |
+| Auto de infração do IBAMA no limite | Ponto de auto dos últimos 10 anos dentro do limite | 10 |
+
+Quando o imóvel tem embargo do IBAMA e também o indicador de área embargada do SICAR, o peso conta uma vez só, porque os dois medem o mesmo fato. O ponto de um auto marca o local da autuação; não identifica o autuado. Datas impossíveis no arquivo de origem (como o ano 2925) são descartadas e contadas no registro da execução.
+
+## Exportação
+
+O recorte filtrado sai do índice local em Shapefile, GeoPackage, KML ou GeoJSON, dentro de um `.zip` com `LEIAME.txt` ([ADR 001](adr/001-exportacao-geografica.md)). Os limites são os do índice espacial, simplificados em cerca de 2 m: servem para triagem e mapas, não para medição oficial. O download das camadas de um imóvel usa a geometria original da Consulta Pública.
+
+## Leitura visual
+
+O mapa e o selo da lista pintam a prioridade numa escala de um só matiz, do laranja claro (0–24) ao vermelho escuro (75–100). As faixas baixas ficam translúcidas e as altas, opacas e com contorno escuro, para o que pede atenção aparecer primeiro. Nos gráficos, laranja marca quem aguarda análise ou está na fila há 5 anos ou mais, e azul-petróleo marca os demais. As paletas foram validadas para contraste e daltonismo ([ADR 004](adr/004-cores-e-mapa.md)).
+
 ## Índice espacial
 Os limites são simplificados com tolerância de 0,00002 grau, cerca de 2 metros, corrigidos com `ST_MakeValid` e guardados em SIRGAS 2000 (EPSG:4674) com índice GiST. Em Itapecuru Mirim, a soma das áreas dos limites ficou 0,06% acima da soma das áreas declaradas. O filtro por área do mapa usa `ST_Intersects` com o retângulo visível.

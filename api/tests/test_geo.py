@@ -1,0 +1,136 @@
+"""Testes da saída geográfica: formatos, esquema de campos, coordenadas e conversão com GDAL."""
+import json
+import shutil
+import subprocess
+import unittest
+import zipfile
+from datetime import date
+
+from app import radar
+from app.geo import coordenadas, esquema, exportador, formatos
+
+QUADRADO = {"type": "Polygon", "coordinates": [[[-44.3, -3.5], [-44.2, -3.5], [-44.2, -3.4], [-44.3, -3.4], [-44.3, -3.5]]]}
+
+
+def item_radar():
+    linha = {
+        "cod_imovel": "MA-2105401-ABC", "municipio": "Itapecuru Mirim", "ibge": 2105401, "uf": "MA",
+        "status": "AT", "tipo": "IRU", "condicao": "Aguardando análise", "condicao_grupo": "aguardando_analise",
+        "area_ha": 12.5, "modulos": 0.3, "data_criacao": date(2015, 1, 1), "data_atualizacao": date(2026, 1, 1),
+        "retificacoes": 0, "prioridade": 35, "grupo": 1, "perfis": ["sem_analise", "fila_5_anos"],
+    }
+    return radar._item(linha, date(2026, 11, 23))
+
+
+class Formatos(unittest.TestCase):
+    def test_registro_e_codigo_desconhecido(self):
+        self.assertEqual(set(formatos.FORMATOS), {"shp", "gpkg", "kml", "geojson"})
+        with self.assertRaises(ValueError):
+            formatos.formato("dwg")
+
+    def test_campos_cabem_no_shapefile_e_nao_repetem(self):
+        nomes = [campo.nome for campo in esquema.CAMPOS_IMOVEL]
+        self.assertTrue(all(len(nome) <= 10 for nome in nomes))
+        self.assertEqual(len(nomes), len(set(nomes)))
+
+    def test_propriedades_vem_do_item_do_radar(self):
+        props = esquema.propriedades(item_radar())
+        self.assertEqual(props["cod_car"], "MA-2105401-ABC")
+        self.assertEqual(props["perfis"], "sem_analise,fila_5_anos")
+        self.assertEqual(props["criado_em"], "2015-01-01")
+
+    def test_leiame_traz_aviso_filtros_e_faltantes(self):
+        texto = esquema.leiame("Teste", {"imoveis": 3}, filtros={"ibge": 2105401, "perfis": []}, sem_limite=2)
+        self.assertIn("2 metros", texto)
+        self.assertIn("ibge: 2105401", texto)
+        self.assertNotIn("perfis:", texto)
+        self.assertIn("2 imóveis do recorte ficaram de fora", texto)
+
+    def test_nome_de_camada_seguro(self):
+        self.assertEqual(exportador.nome_camada("Reserva Legal / ARL"), "reserva_legal_arl")
+
+
+class Coordenadas(unittest.TestCase):
+    def test_decimal_com_ponto_virgula_e_ordem_invertida(self):
+        for texto in ("-3.45, -44.31", "-3,45; -44,31", "-3,45 -44,31", "-44.31 -3.45"):
+            lon, lat = coordenadas.ler(texto)
+            self.assertAlmostEqual(lon, -44.31)
+            self.assertAlmostEqual(lat, -3.45)
+
+    def test_graus_minutos_segundos(self):
+        lon, lat = coordenadas.ler("3°27'00\"S 44°18'36\"O")
+        self.assertAlmostEqual(lat, -3.45, places=6)
+        self.assertAlmostEqual(lon, -44.31, places=6)
+
+    def test_fora_do_brasil_e_lixo(self):
+        for texto in ("48.85, 2.35", "abc", "", "1 2 3"):
+            with self.assertRaises(coordenadas.CoordenadaInvalida):
+                coordenadas.ler(texto)
+
+    def test_epsg_utm_sirgas(self):
+        self.assertEqual(coordenadas.epsg_utm(23, "S"), 31983)
+        self.assertEqual(coordenadas.epsg_utm(22, "N"), 31976)
+        with self.assertRaises(coordenadas.CoordenadaInvalida):
+            coordenadas.epsg_utm(30, "S")
+        with self.assertRaises(coordenadas.CoordenadaInvalida):
+            coordenadas.validar_utm(50, 9_600_000)
+
+
+@unittest.skipUnless(shutil.which("ogr2ogr") and shutil.which("ogrinfo"), "GDAL não instalado")
+class Conversao(unittest.TestCase):
+    def setUp(self):
+        props = esquema.propriedades(item_radar())
+        props["municipio"] = "São Luís"  # acento precisa sobreviver em todos os formatos
+        self.camadas = {"imoveis": [{"type": "Feature", "geometry": QUADRADO, "properties": props}],
+                        "Reserva Legal": [{"type": "Feature", "geometry": QUADRADO, "properties": {"tema": "RL"}}]}
+
+    def gerar(self, codigo):
+        arquivo = exportador.exportar(self.camadas, formatos.formato(codigo), "teste", "LEIAME de teste")
+        self.addCleanup(arquivo.limpar)
+        pasta = arquivo.pasta / "conferencia"
+        with zipfile.ZipFile(arquivo.caminho) as pacote:
+            nomes = pacote.namelist()
+            pacote.extractall(pasta)
+        self.assertIn("LEIAME.txt", nomes)
+        return pasta, nomes
+
+    def info(self, caminho, *extra):
+        return subprocess.run(["ogrinfo", "-ro", "-al", "-so", *extra, str(caminho)], capture_output=True, text=True, check=True).stdout
+
+    def test_shapefile_tem_um_conjunto_por_camada_com_prj_e_cpg(self):
+        pasta, nomes = self.gerar("shp")
+        for parte in ("shp", "shx", "dbf", "prj", "cpg"):
+            self.assertIn(f"imoveis.{parte}", nomes)
+        self.assertIn("reserva_legal.shp", nomes)
+        saida = subprocess.run(["ogrinfo", "-ro", "-al", str(pasta / "imoveis.shp")], capture_output=True, text=True, check=True).stdout
+        self.assertIn("Feature Count: 1", saida)
+        self.assertIn("São Luís", saida)
+        self.assertIn("4674", self.info(pasta / "imoveis.shp"))
+
+    def test_geopackage_guarda_as_duas_camadas(self):
+        pasta, _ = self.gerar("gpkg")
+        saida = subprocess.run(["ogrinfo", "-ro", "-q", str(pasta / "teste.gpkg")], capture_output=True, text=True, check=True).stdout
+        self.assertIn("imoveis", saida)
+        self.assertIn("reserva_legal", saida)
+
+    def test_kml_e_geojson_abrem(self):
+        pasta, _ = self.gerar("kml")
+        self.assertIn("Feature Count: 1", self.info(pasta / "teste.kml"))
+        pasta, nomes = self.gerar("geojson")
+        self.assertIn("imoveis.geojson", nomes)
+        dados = json.loads((pasta / "imoveis.geojson").read_text(encoding="utf-8"))
+        self.assertEqual(dados["features"][0]["properties"]["municipio"], "São Luís")
+
+    def test_sem_feicoes_e_recusado(self):
+        with self.assertRaises(ValueError):
+            exportador.exportar({"vazia": []}, formatos.formato("shp"), "teste", "")
+
+    def test_limite_de_exportacoes_simultaneas(self):
+        tomadas = [exportador._vagas.acquire(blocking=False) for _ in range(exportador.SIMULTANEAS)]
+        try:
+            with self.assertRaises(exportador.ExportacaoOcupada):
+                exportador.exportar(self.camadas, formatos.formato("geojson"), "teste", "")
+        finally:
+            for tomada in tomadas:
+                if tomada:
+                    exportador._vagas.release()

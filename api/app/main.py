@@ -14,10 +14,11 @@ from typing import Any
 import psycopg
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import indice, rotas_radar, sicar
+from .geo import esquema as geo_esquema, formatos as geo_formatos
 from .sicar import ALERT_LABELS, CONDITION_GROUPS, THEME_LABELS, InvalidFilter, SearchFilters, UpstreamError
 
 BATCH_LIMIT = 1000
@@ -513,6 +514,43 @@ def property_summary(car_code: str) -> dict[str, Any]:
         "base": {"fonte": SOURCE, "consultado_em": datetime.now(timezone.utc).isoformat()},
         "aviso": LEGAL_NOTICE,
     }
+
+
+@app.get("/api/imoveis/{car_code}/download")
+def property_download(
+    car_code: str,
+    formato: str = Query("gpkg", pattern="^(" + "|".join(geo_formatos.FORMATOS) + ")$"),
+) -> FileResponse:
+    """Limite e camadas ambientais do imóvel (APP, Reserva Legal, servidão e demais) num arquivo só."""
+    from .rotas_radar import gerar_arquivo, resposta_arquivo
+
+    dados = lookup(car_code)
+    camadas: dict[str, list[dict[str, Any]]] = {"limite_imovel": [
+        {"type": "Feature", "geometry": item.get("geometry"),
+         "properties": {"cod_car": dados["codigo_car"], "camada": "limite_imovel"}}
+        for item in dados["imoveis"] if item.get("geometry")
+    ]}
+    for tema, itens in dados["temas"].items():
+        camadas[tema] = [
+            {"type": "Feature", "geometry": item["geometry"], "properties": {
+                "cod_car": dados["codigo_car"], "tema": THEME_LABELS.get(tema, tema),
+                "camada": str(item.get("id") or "").split(".")[0] or item["properties"].get("camada"),
+                "area_ha": item["properties"].get("nu_area_imovel") or item["properties"].get("area_ha"),
+            }}
+            for item in itens if item.get("geometry")
+        ]
+    camadas = {nome: itens for nome, itens in camadas.items() if itens}
+    texto = geo_esquema.leiame(
+        f"Imóvel {dados['codigo_car']}: limite e camadas ambientais",
+        {nome: len(itens) for nome, itens in camadas.items()},
+        fonte="WFS público do SICAR (limite) e da Consulta Pública do CAR (camadas), consultados sob demanda com cache",
+        campos=(), avisos=(
+            "Geometria como publicada pela Consulta Pública, sem simplificação. Não substitui o demonstrativo oficial do CAR.",
+            "Camadas declaradas pelo cadastrante ou geradas pelo SICAR; a análise do órgão ambiental pode alterá-las.",
+        ),
+    )
+    nome = re.sub(r"[^A-Za-z0-9-]", "", dados["codigo_car"])[:64]
+    return resposta_arquivo(gerar_arquivo(camadas, formato, nome, texto), sum(map(len, camadas.values())))
 
 
 @app.get("/api/lookup/{car_code}")

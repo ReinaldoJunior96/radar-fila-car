@@ -19,8 +19,9 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterator
 
 import psycopg
+from psycopg.types.json import Jsonb
 
-from . import indice, sicar
+from . import fontes_externas, indice, sicar
 from .fonte import (
     CHANGE_PAGE_SIZE, FonteBloqueada, FonteCar, FonteIndisponivel, Municipio,
     OrcamentoEsgotado, ServicosPublicosCar,
@@ -32,6 +33,8 @@ JANELA_INICIO = int(os.environ.get("SYNC_JANELA_INICIO", "20"))
 JANELA_FIM_MINUTOS = int(os.environ.get("SYNC_JANELA_FIM_MINUTOS", "30"))
 LIMITE_ALTERACOES = int(os.environ.get("SYNC_LIMITE_ALTERACOES", "5000"))
 ORCAMENTO_MB_DIARIO = float(os.environ.get("SYNC_ORCAMENTO_MB_DIARIO", "300"))
+ORCAMENTO_MB_IBAMA = float(os.environ.get("SYNC_ORCAMENTO_MB_IBAMA", "400"))
+DIAS_IBAMA = int(os.environ.get("SYNC_DIAS_IBAMA", "7"))
 LOTE_GEOMETRIAS = 200
 MAX_FALHAS = 3
 Conexao = psycopg.Connection[Any]
@@ -90,7 +93,7 @@ def pausar(conn: Conexao, uf: str, horas: int, motivo: str) -> None:
 def marcar_estado(conn: Conexao, uf: str, **campos: Any) -> None:
     permitidos = {
         "carga_concluida_em", "marca", "ultimo_diario", "ultima_conferencia",
-        "indicadores_em", "retificacoes_em", "geometrias_em",
+        "indicadores_em", "retificacoes_em", "geometrias_em", "ibama_em",
     }
     assert set(campos) <= permitidos
     assignments = ", ".join(f"{campo} = %({campo})s" for campo in campos)
@@ -418,6 +421,55 @@ def atualizar_geometrias(conn: Conexao, fonte: FonteCar, uf: str, nome: str | No
     return executar(conn, fonte, "geometrias", uf, nome, tarefa)
 
 
+GRAVADORES_IBAMA = {"embargos": indice.gravar_embargos, "autos": indice.gravar_autos}
+
+
+def fontes_ibama() -> list[fontes_externas.FonteExterna]:
+    limite = int(ORCAMENTO_MB_IBAMA * 1e6)
+    return [fontes_externas.IbamaEmbargos(limite_bytes=limite), fontes_externas.IbamaAutos(limite_bytes=limite)]
+
+
+def atualizar_ibama(
+    conn: Conexao, uf: str, fontes: list[fontes_externas.FonteExterna] | None = None, forcar: bool = False,
+) -> list[dict[str, Any]]:
+    """Embargos e autos do IBAMA. Não usa o orçamento do SICAR e, se falhar, não pausa o SICAR."""
+    garantir_estado(conn, uf)
+    conn.commit()
+    versoes: dict[str, str] = dict(
+        conn.execute("SELECT ibama_versoes FROM sync_estado WHERE uf = %s", (uf,)).fetchone()[0] or {}
+    )
+    resultados, completo = [], True
+    for fonte in fontes or fontes_ibama():
+        execucao = Execucao(conn, fonte, "ibama", uf, fonte.nome)  # type: ignore[arg-type]
+        conn.commit()
+        try:
+            versao = fonte.versao(uf)
+            if versao and versao == versoes.get(fonte.chave) and not forcar:
+                resultado = execucao.salvar("sem_mudanca")
+            else:
+                gravado = GRAVADORES_IBAMA[fonte.chave](conn, uf, fonte.ler(uf))
+                execucao.somar({"registros": gravado["lidos"], "novos": gravado["gravados"]})
+                versoes[fonte.chave] = versao
+                conn.execute("UPDATE sync_estado SET ibama_versoes = %s WHERE uf = %s", (Jsonb(versoes), uf))
+                descartes = {**fonte.descartes, **{k: v for k, v in gravado.items() if k not in ("lidos", "gravados") and v}}
+                if descartes:
+                    conn.execute(
+                        "UPDATE sync_execucao SET detalhe = %s WHERE id = %s",
+                        (f"{fonte.nome}; descartados: {json.dumps(descartes, ensure_ascii=False)}", execucao.id),
+                    )
+                resultado = {**execucao.salvar("concluida"), "descartes": descartes}
+        except (FonteBloqueada, FonteIndisponivel, OrcamentoEsgotado) as exc:
+            conn.rollback()
+            completo = False
+            resultado = execucao.salvar("falhou", str(exc))
+        conn.commit()
+        resultados.append(resultado)
+    if completo:
+        marcar_estado(conn, uf, ibama_em=date.today())
+        conn.commit()
+    return resultados
+
+
 def _todos_concluidos(conn: Conexao, uf: str, ciclo: str) -> bool:
     return not _ciclo_pendente(conn, uf, ciclo)
 
@@ -437,8 +489,10 @@ def finalizar(conn: Conexao, uf: str) -> dict[str, Any]:
     from . import agrupamento  # carregado só na rotina, pois o modelo é pesado
 
     sobreposicoes = indice.calcular_sobreposicoes_car(conn, uf)
+    ibama = indice.calcular_ibama(conn, uf)
     resultado: dict[str, Any] = indice.recalcular_uf(conn, uf)
     resultado["sobreposicoes_car"] = sobreposicoes
+    resultado["ibama"] = ibama
     conn.commit()
     resultado["agrupamento"] = agrupamento.agrupar(conn, uf)
     conn.commit()
@@ -459,11 +513,11 @@ def proxima_tarefa(conn: Conexao, fonte: FonteCar, uf: str) -> dict[str, Any] | 
     garantir_estado(conn, uf)
     conn.commit()
     estado = conn.execute(
-        """SELECT carga_concluida_em, ultimo_diario, ultima_conferencia, indicadores_em, retificacoes_em
+        """SELECT carga_concluida_em, ultimo_diario, ultima_conferencia, indicadores_em, retificacoes_em, ibama_em
            FROM sync_estado WHERE uf = %s""",
         (uf,),
     ).fetchone()
-    carga, diario, conferencia, indicadores, retificacoes = estado
+    carga, diario, conferencia, indicadores, retificacoes, ibama = estado
     if not carga:
         return carregar_municipios(conn, fonte, uf, "carga")
     if not indicadores or (hoje - indicadores).days >= 7:
@@ -474,6 +528,8 @@ def proxima_tarefa(conn: Conexao, fonte: FonteCar, uf: str) -> dict[str, Any] | 
         return conferir_totais(conn, fonte, uf)
     if not retificacoes or (hoje - retificacoes).days >= 30:
         return atualizar_retificacoes(conn, fonte, uf)
+    if not ibama or (hoje - ibama).days >= DIAS_IBAMA:
+        return {"ibama": atualizar_ibama(conn, uf)}
     if geometrias_pendentes(conn, uf):
         return atualizar_geometrias(conn, fonte, uf)
     ciclo = f"recarga:{hoje:%Y-%m}"
@@ -528,6 +584,7 @@ def main() -> None:
     parser.add_argument("--conferir", action="store_true")
     parser.add_argument("--geometrias", action="store_true")
     parser.add_argument("--recalcular", action="store_true")
+    parser.add_argument("--ibama", action="store_true", help="Embargos e autos do IBAMA (não chama o SICAR)")
     parser.add_argument("--loop", action="store_true")
     parser.add_argument("--intervalo", type=float, default=INTERVALO)
     parser.add_argument("--limite", type=int)
@@ -565,6 +622,8 @@ def main() -> None:
                     resultados.append(sincronizar_diario(conn, fonte, uf))
                 if args.conferir:
                     resultados.append(conferir_totais(conn, fonte, uf))
+                if args.ibama:
+                    resultados.append({"ibama": atualizar_ibama(conn, uf, forcar=True)})
             except RotinaPausada as exc:
                 raise SystemExit(str(exc)) from exc
             resultados.append({"recalculo": finalizar(conn, uf)})

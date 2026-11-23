@@ -122,6 +122,26 @@
     {
       "termo": "Ponto de atenção",
       "definicao": "Sinal público que merece conferência na análise de crédito, como cadastro cancelado ou sobreposição com área embargada."
+    },
+    {
+      "termo": "Sobreposição entre CARs",
+      "definicao": "Quando o limite declarado de um CAR cobre parte da área de outro CAR ativo. O Radar cruza os limites entre si e aponta três casos: um CAR que cobre outros cadastros, dois CARs com praticamente a mesma área e um CAR dentro de outro. É indício para verificação, não prova de irregularidade."
+    },
+    {
+      "termo": "Embargo do IBAMA",
+      "definicao": "Termo que proíbe atividades numa área por infração ambiental. O Radar usa os embargos vigentes, com polígono, publicados nos dados abertos do IBAMA, e mostra quando eles têm área em comum com o limite do imóvel."
+    },
+    {
+      "termo": "Auto de infração",
+      "definicao": "Registro de uma infração ambiental lavrado pelo IBAMA. O Radar usa o ponto do local da autuação, sem dados do autuado: um ponto dentro do limite não identifica quem foi autuado."
+    },
+    {
+      "termo": "Shapefile, GeoPackage e KML",
+      "definicao": "Formatos de arquivo geográfico. O Shapefile é um conjunto de arquivos (.shp, .shx, .dbf, .prj) aceito por quase todo programa; o GeoPackage guarda várias camadas num arquivo só e é o padrão do QGIS; o KML abre no Google Earth. O botão Baixar do Radar gera os três, além de GeoJSON e CSV."
+    },
+    {
+      "termo": "SIRGAS 2000 e UTM",
+      "definicao": "SIRGAS 2000 é o referencial geodésico oficial do Brasil (EPSG:4674), usado nos arquivos do Radar. UTM é a projeção em metros dividida em fusos; o Maranhão fica nos fusos 22, 23 e 24 sul. O campo de coordenada do mapa aceita UTM no formato \"UTM 23S 570000 9624000\"."
     }
   ],
   "dicionario": [

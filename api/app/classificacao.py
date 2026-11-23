@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-VERSAO = "v2"
+VERSAO = "v3"
 Linha = dict[str, Any]
 
 
@@ -74,6 +74,8 @@ PERFIS = [
     Perfil("car_cobre_outros", "Cobre outros cadastros", "Imóvel rural cujo limite contém pelo menos 90% da área de 3 ou mais outros CARs ativos. É um padrão citado em casos de cadastro sobre áreas ocupadas por terceiros; indica que vale verificar, não que haja irregularidade.", "limites do WFS do SICAR, cruzados no índice espacial", 20, lambda l, _: l.get("tipo") == "IRU" and (l.get("car_contidos") or 0) >= 3, "Sobreposição entre CARs"),
     Perfil("car_duplicado", "Mesma área de outro CAR", "Outro CAR ativo cobre pelo menos 90% deste limite, e este cobre pelo menos 90% do outro.", "limites do WFS do SICAR, cruzados no índice espacial", 15, lambda l, _: bool(l.get("car_duplicado")), "Sobreposição entre CARs"),
     Perfil("car_dentro_de_outro", "Dentro de outro CAR", "Pelo menos 50% do limite está dentro de outro CAR ativo que não é assentamento.", "limites do WFS do SICAR, cruzados no índice espacial", 5, lambda l, _: (l.get("car_dentro_pct") or 0) >= 0.5, "Sobreposição entre CARs"),
+    Perfil("embargo_ibama", "Embargo do IBAMA no limite", "Polígono de termo de embargo vigente do IBAMA com pelo menos 0,1 ha em comum com o limite do imóvel.", "termos de embargo, dados abertos do IBAMA, cruzados no índice espacial", 20, lambda l, _: (l.get("embargos_ibama") or 0) > 0, "Fiscalização do IBAMA"),
+    Perfil("auto_ibama", "Auto de infração do IBAMA no limite", "Ponto de auto de infração não cancelado, dos últimos 10 anos, dentro do limite. O ponto marca o local da autuação; não identifica o autuado.", "autos de infração, dados abertos do IBAMA, cruzados no índice espacial", 10, lambda l, _: (l.get("autos_ibama") or 0) > 0, "Fiscalização do IBAMA"),
     Perfil("status_pendente", "Cadastro pendente", "Situação cadastral pendente.", "status_imovel, WFS do SICAR", 5, lambda l, _: l.get("status") == "PE", "Situação"),
     Perfil("status_suspenso", "Cadastro suspenso", "Situação cadastral suspensa.", "status_imovel, WFS do SICAR", 5, lambda l, _: l.get("status") == "SU", "Situação"),
     Perfil("status_cancelado", "Cadastro cancelado", "Situação cadastral cancelada.", "status_imovel, WFS do SICAR", 0, lambda l, _: l.get("status") == "CA", "Situação"),
@@ -82,6 +84,15 @@ PERFIS = [
     Perfil("area_atipica", "Área declarada atípica", "Área declarada acima de 100 mil hectares ou sem valor positivo.", "area, WFS do SICAR", 5, lambda l, _: not l.get("area_ha") or l["area_ha"] > 100000, "Qualidade"),
 ]
 POR_CODIGO = {perfil.codigo: perfil for perfil in PERFIS}
+# Perfis que medem o mesmo fato por outra fonte: quando o da esquerda está presente, o peso
+# do da direita não soma de novo. Os dois continuam no imóvel e podem ser filtrados.
+SUBSTITUI = {"embargo_ibama": "sobre_embargo"}
+
+
+def pesos(codigos: list[str]) -> dict[str, int]:
+    """Peso efetivo de cada perfil, sem contar duas vezes o mesmo fato."""
+    anulados = {SUBSTITUI[c] for c in codigos if c in SUBSTITUI}
+    return {c: 0 if c in anulados else POR_CODIGO[c].peso for c in codigos if c in POR_CODIGO}
 
 
 def classificar(linha: Linha, hoje: date) -> tuple[list[str], int]:
@@ -89,17 +100,21 @@ def classificar(linha: Linha, hoje: date) -> tuple[list[str], int]:
     codigos = [perfil.codigo for perfil in PERFIS if perfil.regra(linha, hoje)]
     if linha.get("status") == "CA":
         return codigos, 0
-    return codigos, min(100, sum(POR_CODIGO[codigo].peso for codigo in codigos))
+    return codigos, min(100, sum(pesos(codigos).values()))
 
 
 def motivos(codigos: list[str]) -> list[dict[str, Any]]:
+    efetivos = pesos(codigos)
+    substituto = {anulado: c for c, anulado in SUBSTITUI.items() if c in codigos}
     return [
         {
             "codigo": codigo,
             "rotulo": POR_CODIGO[codigo].rotulo,
-            "motivo": POR_CODIGO[codigo].descricao,
+            "motivo": POR_CODIGO[codigo].descricao + (
+                f" Peso já contado em “{POR_CODIGO[substituto[codigo]].rotulo}”." if codigo in substituto else ""
+            ),
             "fonte": POR_CODIGO[codigo].fonte,
-            "peso": POR_CODIGO[codigo].peso,
+            "peso": efetivos[codigo],
         }
         for codigo in codigos
         if codigo in POR_CODIGO

@@ -8,9 +8,12 @@ from typing import Any
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 from . import assistente, credito, radar
+from .geo import coordenadas, esquema, exportador, formatos
 from .sicar import InvalidFilter
 
 router = APIRouter(prefix="/api", tags=["Radar"])
@@ -79,17 +82,85 @@ def fila(
     return radar.fila(filtro, pagina, por_pagina)
 
 
-@router.get("/radar/fila/export", summary="CSV da fila filtrada")
-def exportar(filtro: radar.FiltroFila = Depends(filtro_fila)) -> Response:
-    corpo, total = radar.exportar(filtro)
-    return Response(
-        "﻿" + corpo,
-        media_type="text/csv; charset=utf-8",
-        headers={
-            "Content-Disposition": f'attachment; filename="radar_car_{filtro.uf.lower()}.csv"',
-            "X-Registros": str(total),
-        },
+FORMATOS_EXPORTACAO = "^(csv|" + "|".join(formatos.FORMATOS) + ")$"
+
+
+def resposta_arquivo(arquivo: exportador.Arquivo, registros: int) -> FileResponse:
+    """Entrega o .zip e apaga a pasta temporária depois do envio."""
+    return FileResponse(
+        arquivo.caminho, media_type="application/zip", filename=arquivo.nome,
+        headers={"X-Registros": str(registros), "Cache-Control": "no-store"},
+        background=BackgroundTask(arquivo.limpar),
     )
+
+
+def gerar_arquivo(camadas: dict[str, list[dict[str, Any]]], codigo: str, nome_base: str, leiame: str) -> exportador.Arquivo:
+    try:
+        return exportador.exportar(camadas, formatos.formato(codigo), nome_base, leiame)
+    except exportador.ExportacaoOcupada as exc:
+        raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": "10"}) from exc
+    except exportador.ExportacaoFalhou as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise InvalidFilter(str(exc)) from exc
+
+
+@router.get("/radar/fila/export", summary="Recorte filtrado em CSV, Shapefile, GeoPackage, KML ou GeoJSON")
+def exportar(
+    filtro: radar.FiltroFila = Depends(filtro_fila),
+    formato: str = Query("csv", pattern=FORMATOS_EXPORTACAO, description="csv ou um formato geográfico (entregue em .zip)"),
+) -> Response:
+    if formato == "csv":
+        corpo, total = radar.exportar(filtro)
+        return Response(
+            "\ufeff" + corpo,
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="radar_car_{filtro.uf.lower()}.csv"',
+                "X-Registros": str(total),
+                "Cache-Control": "no-store",
+            },
+        )
+    features, previa = radar.camadas_recorte(filtro)
+    if not features:
+        raise InvalidFilter("Nenhum imóvel deste recorte tem limite no índice espacial ainda.")
+    nome = f"radar_car_{filtro.uf.lower()}" + (f"_{filtro.ibge}" if filtro.ibge else "")
+    texto = esquema.leiame(
+        "Radar da Fila do CAR: recorte filtrado", {"imoveis": len(features)},
+        filtros={k: v for k, v in vars(filtro).items() if k != "ordem"},
+        dados_ate=radar.dados_ate(filtro.uf), sem_limite=previa["total"] - previa["com_limite"],
+    )
+    return resposta_arquivo(gerar_arquivo({"imoveis": features}, formato, nome, texto), len(features))
+
+
+@router.get("/radar/fila/export/previa", summary="Tamanho do recorte e quantos imóveis têm limite")
+def previa_exportacao(filtro: radar.FiltroFila = Depends(filtro_fila)) -> dict[str, Any]:
+    return {**radar.previa_exportacao(filtro), "formatos": [
+        {"codigo": f.codigo, "rotulo": f.rotulo, "descricao": f.descricao} for f in formatos.FORMATOS.values()
+    ]}
+
+
+@router.get("/radar/ponto", summary="Imóveis do índice que contêm uma coordenada")
+def ponto(
+    coordenada: str | None = Query(None, description="Decimal ou graus-minutos-segundos, latitude e longitude"),
+    leste: float | None = Query(None, description="UTM: coordenada E, em metros"),
+    norte: float | None = Query(None, description="UTM: coordenada N, em metros"),
+    fuso: int | None = Query(None, ge=18, le=25),
+    hemisferio: str = Query("S", pattern="^[NSns]$"),
+) -> dict[str, Any]:
+    try:
+        if leste is not None or norte is not None:
+            if leste is None or norte is None or fuso is None:
+                raise coordenadas.CoordenadaInvalida("Para UTM, informe E, N e o fuso.")
+            coordenadas.validar_utm(leste, norte)
+            epsg = coordenadas.epsg_utm(fuso, hemisferio)
+            return radar.imoveis_no_ponto(
+                "ST_Transform(ST_SetSRID(ST_MakePoint(%s, %s), %s), 4674)", [leste, norte, epsg]
+            )
+        lon, lat = coordenadas.ler(coordenada or "")
+    except coordenadas.CoordenadaInvalida as exc:
+        raise InvalidFilter(str(exc)) from exc
+    return radar.imoveis_no_ponto("ST_SetSRID(ST_MakePoint(%s, %s), 4674)", [lon, lat])
 
 
 @router.get("/radar/municipios", summary="Indicadores de todos os municípios indexados")
@@ -112,6 +183,14 @@ def imovel(codigo: str) -> dict[str, Any]:
     dados = radar.imovel(codigo.strip().upper())
     if not dados:
         raise HTTPException(status_code=404, detail="Imóvel fora do índice.")
+    return dados
+
+
+@router.get("/radar/imovel/{codigo}/limite", summary="Limite do imóvel no índice espacial, em GeoJSON")
+def limite(codigo: str) -> dict[str, Any]:
+    dados = radar.limite_imovel(codigo.strip().upper())
+    if not dados:
+        raise HTTPException(status_code=404, detail="O limite deste imóvel ainda não está no índice espacial.")
     return dados
 
 

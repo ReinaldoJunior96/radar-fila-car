@@ -50,6 +50,23 @@ class Classificacao(unittest.TestCase):
         perfis, _ = classificacao.classificar(linha(data_criacao=novo, car_dentro_pct=0.3), HOJE)
         self.assertNotIn("car_dentro_de_outro", perfis)
 
+    def test_fiscalizacao_ibama(self):
+        perfis, _ = classificacao.classificar(linha(data_criacao=date(2026, 1, 1), embargos_ibama=1, autos_ibama=2), HOJE)
+        self.assertIn("embargo_ibama", perfis)
+        self.assertIn("auto_ibama", perfis)
+        perfis, _ = classificacao.classificar(linha(data_criacao=date(2026, 1, 1), embargos_ibama=0), HOJE)
+        self.assertNotIn("embargo_ibama", perfis)
+
+    def test_embargo_nao_conta_duas_vezes(self):
+        base = linha(data_criacao=date(2026, 1, 1), sobreposicoes=["sobreposicao_area_embargada"])
+        _, so_sicar = classificacao.classificar(base, HOJE)
+        perfis, ambos = classificacao.classificar({**base, "embargos_ibama": 1}, HOJE)
+        self.assertIn("sobre_embargo", perfis)
+        self.assertEqual(ambos, so_sicar)  # 20 do IBAMA substitui os 20 do indicador do SICAR
+        motivo = {m["codigo"]: m for m in classificacao.motivos(perfis)}
+        self.assertEqual(motivo["sobre_embargo"]["peso"], 0)
+        self.assertIn("já contado", motivo["sobre_embargo"]["motivo"])
+
     def test_todo_perfil_explica_motivo_e_fonte(self):
         for item in classificacao.catalogo():
             self.assertTrue(item["descricao"] and item["fonte"])
@@ -81,6 +98,11 @@ class Assistente(unittest.TestCase):
         filtro = self.interpretar("sobreposição com outro CAR").filtro
         self.assertEqual(filtro["perfis"], ["car_dentro_de_outro"])
         self.assertNotIn("com_sobreposicao", filtro)
+
+    def test_embargo_do_ibama_nao_vira_indicador_do_sicar(self):
+        self.assertEqual(self.interpretar("imóveis com embargo do IBAMA").filtro["perfis"], ["embargo_ibama"])
+        self.assertEqual(self.interpretar("imóveis com área embargada").filtro["perfis"], ["sobre_embargo"])
+        self.assertEqual(self.interpretar("imóveis autuados").filtro["perfis"], ["auto_ibama"])
 
     def test_sem_analise_nao_vira_em_analise(self):
         self.assertNotIn("condicao", self.interpretar("imóveis sem análise").filtro)

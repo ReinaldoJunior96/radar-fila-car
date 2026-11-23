@@ -24,9 +24,9 @@ No Maranhão, em 18/11/2026:
 
 | Área | O que entrega |
 |---|---|
-| **Radar** | Etapas da análise, tempo desde a criação, linha do tempo, mapa com os limites dos imóveis, filtro pela área do mapa, ranking de municípios, lista priorizada e CSV |
+| **Radar** | Etapas da análise, tempo desde a criação, linha do tempo, mapa com os limites dos imóveis coloridos pela prioridade (zoom pelo scroll e tela cheia), busca por coordenada e clique no mapa, filtro pela área do mapa, ranking de municípios, lista priorizada e download em CSV, Shapefile, GeoPackage, KML e GeoJSON |
 | **Crédito** | Verificação de até 1.000 códigos CAR com pontos de atenção por nível e CSV |
-| **Perfis** | 20 perfis com regra, fonte e peso públicos, além de prioridade sugerida de 0 a 100 |
+| **Perfis** | 25 perfis com regra, fonte e peso públicos, incluindo sobreposição entre CARs e fiscalização do IBAMA, além de prioridade sugerida de 0 a 100 |
 | **Padrões** | Agrupamento K-Means exploratório, com qualidade e estabilidade informadas |
 | **Assistente** | Conversa em português que lembra a pergunta anterior, mostra os filtros entendidos e explica termos, sem modelo generativo |
 | **Conhecimento** | Guias, glossário, dicionário de dados, metodologia, limites, biblioteca técnica, legislação e links oficiais |
@@ -123,7 +123,11 @@ docker compose --profile sync up -d sync
 |---|---|
 | `GET /api/radar/resumo?uf=MA` | Indicadores da UF ou do município |
 | `GET /api/radar/fila` | Imóveis por perfil, condição, situação, tipo, tempo, área, grupo, movimento recente e área do mapa |
-| `GET /api/radar/fila/export` | CSV da fila, até 50.000 imóveis |
+| `GET /api/radar/fila/export?formato=csv\|shp\|gpkg\|kml\|geojson` | Recorte filtrado: CSV até 50.000 imóveis; formatos geográficos até 20.000, em .zip com LEIAME |
+| `GET /api/radar/fila/export/previa` | Tamanho do recorte e quantos imóveis têm limite |
+| `GET /api/radar/ponto?coordenada=` | Imóveis que contêm um ponto (decimal, graus-minutos-segundos ou UTM com `leste`, `norte`, `fuso`) |
+| `GET /api/radar/imovel/{codigo}/limite` | Limite do imóvel no índice, em GeoJSON |
+| `GET /api/imoveis/{codigo}/download?formato=` | Limite e camadas ambientais do imóvel (APP, Reserva Legal, servidão e demais) |
 | `GET /api/radar/municipios` | Indicadores por município |
 | `GET /api/radar/movimentos` | Linha do tempo por etapa e mudanças registradas por dia |
 | `GET /api/radar/imovel/{codigo}` | Histórico de um imóvel no índice |

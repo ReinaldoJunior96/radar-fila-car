@@ -8,6 +8,7 @@ O sistema usa somente dados públicos do CAR publicados pelo SICAR e pela Consul
 
 - O índice guarda código do imóvel, município, situação, condição, área, módulos fiscais, datas, indicadores ambientais e limites simplificados. Não guarda nome, CPF, CNPJ ou contato de proprietários.
 - A aplicação não tem cadastro de usuários, não usa cookies de rastreamento e não envia dados a terceiros. O mapa carrega imagens do OpenStreetMap.
+- Bases do IBAMA (embargos e autos de infração): nome, CPF, CNPJ e textos livres são descartados na leitura e nunca chegam ao banco. Testes garantem isso ([ADR 003](adr/003-minimizacao-dados-pessoais.md)). Um auto dentro do limite marca o local da autuação, não identifica o autuado.
 - A lista de códigos enviada para a verificação de crédito não é gravada. Códigos de fora do índice usam o mesmo cache da Consulta, que guarda só dados públicos do imóvel.
 - O Nginx registra o acesso no log padrão do contêiner, com IP, para os limites de uso. Em produção, a retenção deve seguir a política do órgão que hospedar o sistema.
 
@@ -31,6 +32,7 @@ Referência: [Lei nº 13.709/2018](https://www.planalto.gov.br/ccivil_03/_ato201
 | Validação de todos os parâmetros, listas fechadas de filtros e consultas parametrizadas | `api/app/radar.py` |
 | Assistente sem geração de SQL a partir do texto | `api/app/assistente.py` |
 | Lotes limitados a 1.000 códigos e corpo limitado a 256 KB | API e Nginx |
+| Exportação geográfica limitada a 20 mil imóveis, 2 conversões simultâneas e 60 s, em pasta temporária apagada após o envio | `api/app/geo/exportador.py` |
 | Banco sem porta exposta na demonstração pública | `compose.demo.yaml` |
 
 Vulnerabilidades devem ser comunicadas como descrito em [SECURITY.md](../SECURITY.md).

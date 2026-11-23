@@ -6,7 +6,7 @@ import json
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import psycopg
@@ -103,6 +103,23 @@ def criar_esquema(conn: psycopg.Connection[Any]) -> None:
             uf text NOT NULL, cod_imovel text NOT NULL, outro text NOT NULL, area_ha real NOT NULL,
             pct_proprio real NOT NULL, pct_outro real NOT NULL, PRIMARY KEY (cod_imovel, outro))""",
         "CREATE INDEX IF NOT EXISTS sobreposicao_car_uf_idx ON sobreposicao_car (uf)",
+        # Bases do IBAMA, sem nenhum campo que identifique pessoa (docs/adr/003).
+        """CREATE TABLE IF NOT EXISTS embargo_ibama (
+            seq bigint PRIMARY KEY, uf text NOT NULL, ibge integer, municipio text, num_tad text,
+            data date, area_ha real, tipo_area text, geom geometry(MultiPolygon, 4674) NOT NULL,
+            atualizado_em timestamptz NOT NULL DEFAULT now())""",
+        "CREATE INDEX IF NOT EXISTS embargo_ibama_gix ON embargo_ibama USING gist (geom)",
+        "CREATE INDEX IF NOT EXISTS embargo_ibama_uf_idx ON embargo_ibama (uf)",
+        """CREATE TABLE IF NOT EXISTS auto_infracao_ibama (
+            seq bigint PRIMARY KEY, uf text NOT NULL, ibge integer, municipio text, numero text, serie text,
+            data date, tipo text, situacao text, geom geometry(Point, 4674) NOT NULL,
+            atualizado_em timestamptz NOT NULL DEFAULT now())""",
+        "CREATE INDEX IF NOT EXISTS auto_infracao_ibama_gix ON auto_infracao_ibama USING gist (geom)",
+        "CREATE INDEX IF NOT EXISTS auto_infracao_ibama_uf_idx ON auto_infracao_ibama (uf)",
+        "ALTER TABLE indice_imovel ADD COLUMN IF NOT EXISTS embargos_ibama integer NOT NULL DEFAULT 0",
+        "ALTER TABLE indice_imovel ADD COLUMN IF NOT EXISTS autos_ibama integer NOT NULL DEFAULT 0",
+        "ALTER TABLE sync_estado ADD COLUMN IF NOT EXISTS ibama_em date",
+        "ALTER TABLE sync_estado ADD COLUMN IF NOT EXISTS ibama_versoes jsonb NOT NULL DEFAULT '{}'",
         """CREATE TABLE IF NOT EXISTS snapshot_municipio (
             dia date NOT NULL, uf text NOT NULL, ibge integer NOT NULL, condicao_grupo text NOT NULL,
             total integer NOT NULL, PRIMARY KEY (dia, uf, ibge, condicao_grupo))""",
@@ -292,6 +309,109 @@ def calcular_sobreposicoes_car(conn: psycopg.Connection[Any], uf: str) -> dict[s
         )
         imoveis = cursor.rowcount
     return {"pares": pares, "imoveis": imoveis}
+
+
+ANOS_AUTOS = 10
+AREA_MINIMA_EMBARGO_M2 = 1000  # 0,1 ha: ignora divisas que só se tocam
+
+
+def gravar_embargos(conn: psycopg.Connection[Any], uf: str, itens: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Substitui os embargos da UF. Polígonos que o PostGIS não consegue ler são contados e pulados."""
+    with conn.cursor() as cursor:
+        cursor.execute(
+            """CREATE TEMP TABLE entrada_embargo (seq bigint, num_tad text, data date, ibge integer,
+                   municipio text, area_ha real, tipo_area text, wkt text) ON COMMIT DROP"""
+        )
+        lidos = 0
+        with cursor.copy("COPY entrada_embargo FROM STDIN") as copy:
+            for item in itens:
+                lidos += 1
+                copy.write_row((item["seq"], item["num_tad"], item["data"], item["ibge"], item["municipio"],
+                                item["area_ha"], item["tipo_area"], item["wkt"]))
+        cursor.execute("DELETE FROM embargo_ibama WHERE uf = %s", (uf,))
+        inserir = """INSERT INTO embargo_ibama (seq, uf, ibge, municipio, num_tad, data, area_ha, tipo_area, geom)
+                     SELECT seq, %s, ibge, municipio, num_tad, data, area_ha, tipo_area, geom FROM (
+                         SELECT DISTINCT ON (seq) *, ST_Multi(ST_CollectionExtract(ST_MakeValid(
+                                ST_GeomFromText(wkt, 4674)), 3)) AS geom
+                         FROM entrada_embargo {filtro}) AS e
+                     WHERE NOT ST_IsEmpty(geom) ON CONFLICT (seq) DO NOTHING"""
+        invalidos = 0
+        try:
+            with conn.transaction():
+                cursor.execute(inserir.format(filtro=""), (uf,))
+        except psycopg.Error:
+            # Um WKT quebrado derruba o lote; refaz um a um para isolar só os ruins.
+            for (seq,) in cursor.execute("SELECT DISTINCT seq FROM entrada_embargo").fetchall():
+                try:
+                    with conn.transaction():
+                        cursor.execute(inserir.format(filtro="WHERE seq = %s"), (uf, seq))
+                except psycopg.Error:
+                    invalidos += 1
+        gravados = cursor.execute("SELECT count(*) FROM embargo_ibama WHERE uf = %s", (uf,)).fetchone()[0]
+        cursor.execute("DROP TABLE entrada_embargo")
+    return {"lidos": lidos, "gravados": gravados, "geometria_invalida": invalidos}
+
+
+def gravar_autos(conn: psycopg.Connection[Any], uf: str, itens: Iterable[dict[str, Any]]) -> dict[str, int]:
+    with conn.cursor() as cursor:
+        cursor.execute(
+            """CREATE TEMP TABLE entrada_auto (seq bigint, numero text, serie text, data date, tipo text,
+                   situacao text, ibge integer, municipio text, lon double precision, lat double precision)
+               ON COMMIT DROP"""
+        )
+        lidos = 0
+        with cursor.copy("COPY entrada_auto FROM STDIN") as copy:
+            for item in itens:
+                lidos += 1
+                copy.write_row((item["seq"], item["numero"], item["serie"], item["data"], item["tipo"],
+                                item["situacao"], item["ibge"], item["municipio"], item["lon"], item["lat"]))
+        cursor.execute("DELETE FROM auto_infracao_ibama WHERE uf = %s", (uf,))
+        cursor.execute(
+            """INSERT INTO auto_infracao_ibama (seq, uf, ibge, municipio, numero, serie, data, tipo, situacao, geom)
+               SELECT DISTINCT ON (seq) seq, %s, ibge, municipio, numero, serie, data, tipo, situacao,
+                      ST_SetSRID(ST_MakePoint(lon, lat), 4674)
+               FROM entrada_auto WHERE lon BETWEEN -180 AND 180 AND lat BETWEEN -90 AND 90
+               ON CONFLICT (seq) DO NOTHING""",
+            (uf,),
+        )
+        gravados = cursor.rowcount
+        cursor.execute("DROP TABLE entrada_auto")
+    return {"lidos": lidos, "gravados": gravados}
+
+
+def calcular_ibama(conn: psycopg.Connection[Any], uf: str, hoje: date | None = None) -> dict[str, int]:
+    """Conta, por imóvel com limite, embargos com área em comum e autos dentro do limite."""
+    desde = (hoje or date.today()).replace(day=1) - timedelta(days=round(ANOS_AUTOS * 365.25))
+    with conn.cursor() as cursor:
+        cursor.execute(
+            """UPDATE indice_imovel SET embargos_ibama = 0, autos_ibama = 0
+               WHERE uf = %s AND (embargos_ibama > 0 OR autos_ibama > 0)""",
+            (uf,),
+        )
+        cursor.execute(
+            """UPDATE indice_imovel AS i SET embargos_ibama = r.n FROM (
+                   SELECT g.cod_imovel, count(*) AS n
+                   FROM geometria_imovel AS g JOIN embargo_ibama AS e
+                     ON e.uf = g.uf AND ST_Intersects(g.geom, e.geom)
+                   WHERE g.uf = %s
+                     AND ST_Area(ST_Intersection(g.geom, e.geom)::geography) >= %s
+                   GROUP BY g.cod_imovel) AS r
+               WHERE r.cod_imovel = i.cod_imovel""",
+            (uf, AREA_MINIMA_EMBARGO_M2),
+        )
+        embargos = cursor.rowcount
+        cursor.execute(
+            """UPDATE indice_imovel AS i SET autos_ibama = r.n FROM (
+                   SELECT g.cod_imovel, count(*) AS n
+                   FROM geometria_imovel AS g JOIN auto_infracao_ibama AS a
+                     ON a.uf = g.uf AND ST_Contains(g.geom, a.geom)
+                   WHERE g.uf = %s AND a.data >= %s
+                   GROUP BY g.cod_imovel) AS r
+               WHERE r.cod_imovel = i.cod_imovel""",
+            (uf, desde),
+        )
+        autos = cursor.rowcount
+    return {"imoveis_com_embargo": embargos, "imoveis_com_auto": autos}
 
 
 def gravar_municipios(conn: psycopg.Connection[Any], uf: str, itens: list[Municipio]) -> None:

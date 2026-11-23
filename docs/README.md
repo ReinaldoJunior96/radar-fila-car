@@ -8,4 +8,5 @@
 | [Implantação](implantacao.md) | Quem vai publicar a demonstração numa VPS |
 | [Integração com o portal do CAR](integracao-mgi.md) | Equipe técnica do MGI |
 | [Conformidade](conformidade.md) | Segurança, LGPD, dados abertos e padrões de governo |
+| [Decisões de arquitetura](adr/README.md) | Quem avalia ou mantém: por que cada escolha foi feita |
 | [Desafio 3](desafio3.md) | Avaliadores: cada item do edital e onde ele é atendido |

@@ -18,7 +18,7 @@ Cada item do edital, onde ele está no sistema e como conferir. Medições no Ma
 |---|---|---|
 | Código aberto | Apache-2.0, CI pública | [Repositório](https://github.com/ReinaldoJunior96/radar-fila-car) |
 | Software e MVP | Aplicação em Docker Compose, com demonstração pronta | [README](../README.md) |
-| Ciência de dados | 20 perfis explicáveis, prioridade sugerida e K-Means com qualidade medida | [Metodologia](metodologia.md) |
+| Ciência de dados | 25 perfis explicáveis, prioridade sugerida e K-Means com qualidade medida | [Metodologia](metodologia.md) |
 | APIs para consultas pontuais | Imóvel, lote, fila, crédito, mapa, linha do tempo | `/docs` |
 | Filtros antes do download | Perfil, condição, situação, tipo, tempo, área, grupo, município, área do mapa e movimento recente | Radar e `GET /api/radar/fila` |
 | “Analisados no último mês” | Filtro por histórico de mudanças de condição | Radar, Assistente e `analisado_desde` |
@@ -27,6 +27,8 @@ Cada item do edital, onde ele está no sistema e como conferir. Medições no Ma
 | Agrupamento | K-Means com 7 grupos, silhueta 0,33 e estabilidade 0,74 | Radar, seção Padrões |
 | Painel de gargalos no ciclo de vida | Etapas, tempo desde a criação, coortes, ranking, linha do tempo por etapa e mudanças diárias | Radar |
 | Chatbot com linguagem natural | Assistente em conversa, com contexto e definições da central | Aba Assistente |
+| Dados geográficos para análise | Recorte filtrado em Shapefile, GeoPackage, KML e GeoJSON; camadas do imóvel (limite, RL, APP, servidão); busca por coordenada e clique no mapa | Radar, botão Baixar e `GET /api/radar/fila/export?formato=` |
+| Cruzamento com fiscalização | Embargos e autos de infração do IBAMA cruzados com os limites, sem dados pessoais | Perfis `embargo_ibama` e `auto_ibama` |
 | Hub de conhecimento | Guias, FAQ, glossário, dicionário, metodologia, limites, biblioteca técnica, legislação | Aba Conhecimento |
 
 ## Perfil técnico pedido
@@ -39,6 +41,7 @@ Cada item do edital, onde ele está no sistema e como conferir. Medições no Ma
 | APIs geoespaciais | Limites em GeoJSON e filtro por retângulo do mapa | `GET /api/radar/mapa`, `oeste`, `sul`, `leste`, `norte` |
 | Indexação espacial avançada | PostGIS com GiST, SIRGAS 2000 | Consulta por área em 12 ms no banco |
 | Arquitetura de cache | Índice local, cache do Nginx e cache das consultas sob demanda | `X-Cache-Status`, `GET /api/cache/metricas` |
+| Decisões registradas | ADRs de exportação, fontes externas e minimização de dados | [docs/adr](adr/README.md) |
 | Microsserviços | Serviços separados de API, sincronização, banco e proxy | `compose.yaml` |
 | Volume de dados | 419.401 imóveis em 1h52, com 53,8 MB | [README](../README.md) |
 | Privacidade e segurança | Sem dados pessoais, CSP, limites por IP | [Conformidade](conformidade.md) |

@@ -18,6 +18,8 @@ Serviços do SICAR ──(rotina com orçamento)──> sync ──> índice Pos
 | `radar.py`, `assistente.py` | Leitura do índice, histórico e índice espacial | Não |
 | `credito.py` | Verificação em lote para crédito rural | Só para códigos fora do índice, com cache |
 | `sicar.py` | Consulta sob demanda com cache | Sim, com cache |
+| `fontes_externas.py` | Porta `FonteExterna` e adaptadores dos embargos e autos do IBAMA | Não; chama o IBAMA uma vez por semana |
+| `geo/` | Formatos de exportação, esquema dos atributos, conversão com GDAL e leitura de coordenadas | Não |
 
 Os atributos e os limites simplificados ficam no índice local. O cadastro completo, com as camadas ambientais, continua vindo da fonte oficial quando alguém abre a Consulta.
 
@@ -33,6 +35,11 @@ Principais tabelas: `indice_imovel`, `indice_perfil`, `indice_grupo`, `municipio
 | Orçamento e disjuntor | Limites de chamadas e de volume, pausa em bloqueio ou falhas seguidas |
 | Cache em camadas | Índice local, cache HTTP no Nginx e cache das consultas sob demanda |
 | Agregados pré-calculados | `resumo_municipio` e `snapshot_municipio` |
+| Registro de estratégias | Formatos de exportação em `geo/formatos.py`: um formato novo é uma entrada |
+| Revalidação condicional | `ETag` e impressão digital das fontes externas antes de baixar |
+| Minimização por lista fechada | Campos permitidos em `fontes_externas.py`, com testes |
+| Cores por função em tokens | Rampa de prioridade e pares dos gráficos em `--rd-*`, validados para contraste e daltonismo ([ADR 004](adr/004-cores-e-mapa.md)) |
+| Decisões registradas | [docs/adr](adr/README.md) |
 
 ## Desempenho e índices
 
@@ -42,6 +49,9 @@ Principais tabelas: `indice_imovel`, `indice_perfil`, `indice_grupo`, `municipio
 | Área visível do mapa | GiST em `geometria_imovel.geom` | 12 ms no banco, 49 ms na API |
 | Limites de um município | GiST e `ibge` | 4.967 limites em 97 ms e 306 KB com gzip |
 | Crédito, 1.000 códigos | Chave primária | 31 ms e nenhuma chamada ao SICAR |
+| Imóveis num ponto | GiST e `ST_Contains` | Resposta da API em milissegundos, nenhuma chamada ao SICAR |
+| Exportar município em SHP, GPKG, KML ou GeoJSON | GiST e `ibge` | 4.967 imóveis em menos de 1 s |
+| Cruzar limites com o IBAMA | GiST nas três tabelas | 0,6 s para o Maranhão |
 
 ## Segurança
 Nginx aplica limites de requisição por IP, CSP, `nosniff`, `Referrer-Policy` e `Permissions-Policy`. A incorporação só é permitida para as origens em `EMBED_ORIGINS`. Detalhes em [Conformidade](conformidade.md).

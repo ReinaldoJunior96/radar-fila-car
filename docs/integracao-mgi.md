@@ -20,6 +20,16 @@ EMBED_ORIGINS="'self' https://www.car.gov.br https://consulta.car.gov.br"
 ## Contrato da fonte
 Uma nova fonte implementa `municipios`, `cadastro_municipio`, `total_municipio`, `total_alterados`, `alterados`, `codigos_recompor`, `sobreposicoes`, `retificacoes`, `geometrias_municipio` e `geometrias_codigos`, definidos em `api/app/fonte.py`. Radar, classificação e API não mudam.
 
+Fontes de fora do SICAR seguem o mesmo desenho, com a porta `FonteExterna` em `api/app/fontes_externas.py`. Hoje há adaptadores para os embargos e os autos de infração do IBAMA ([ADR 002](adr/002-fontes-externas.md)).
+
+## Lacunas que dependem do governo
+
+| Pedido dos testes com especialistas | Situação pública | Caminho na integração |
+|---|---|---|
+| Servidão ambiental e servidão perpétua | Não há camada pública; a Consulta Pública só tem servidão administrativa | Camada interna do SICAR, por um novo adaptador |
+| Área licenciada pelo órgão estadual | A SEMA-MA não publica licenciamento como dado geográfico | Adaptador para o sistema de licenciamento do estado |
+| Saber se CARs sobrepostos são de pessoas diferentes | Os dados públicos não trazem titular | API Conecta "SICAR: Consulta CPF/CNPJ", usada só dentro do órgão para enriquecer os perfis de sobreposição, sem expor CPF na camada pública |
+
 ## Dados desejáveis da fonte interna
 - Data de entrada em cada etapa da análise, para medir o tempo real de fila.
 - Histórico de mudanças de condição.

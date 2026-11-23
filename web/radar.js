@@ -28,7 +28,9 @@
   ];
   const ETAPA = Object.fromEntries(ETAPAS.map(([v, t]) => [v, t]));
   const FAIXAS = [["ate_1", "Menos de 1 ano", "<1"], ["1_3", "1 a 3 anos", "1–3"], ["3_5", "3 a 5 anos", "3–5"], ["5_10", "5 a 10 anos", "5–10"], ["10_mais", "10 anos ou mais", "10+"]];
-  const PRIORIDADES = [["0_24", "0–24", "#d3eadb"], ["25_49", "25–49", "#8cc5a0"], ["50_74", "50–74", "#3f9a6c"], ["75_100", "75–100", "#155f43"]];
+  // Rampa ordinal de um só matiz (laranja→vermelho), validada com o dataviz; igual aos tokens --rd-p1..4.
+  const PRIORIDADES = [["0_24", "0–24", "#fb923c"], ["25_49", "25–49", "#f2601b"], ["50_74", "50–74", "#d4320f"], ["75_100", "75–100", "#8f1d0a"]];
+  const COR_DESTAQUE = "#0284c7";
   const SITUACOES = [["AT", "Ativo"], ["PE", "Pendente"], ["SU", "Suspenso"], ["CA", "Cancelado"]];
   const TIPOS = [["IRU", "Imóvel rural"], ["AST", "Assentamento"], ["PCT", "Povos e comunidades tradicionais"]];
   const TEMPOS = [[1, "1 ano ou mais"], [3, "3 anos ou mais"], [5, "5 anos ou mais"], [10, "10 anos ou mais"]];
@@ -39,12 +41,15 @@
     ["atualizado_desde", "Atualizados no SICAR nos últimos 30 dias", "Atualizados no SICAR"],
   ];
   const AMBIENTAIS = ["app_recompor", "sobre_embargo", "sobre_indigena", "sobre_uc", "sobre_quilombo", "sobre_uniao"];
+  const FISCALIZACAO = ["embargo_ibama", "auto_ibama"];
+  const FORMATOS_GEO = [["shp", "Shapefile"], ["gpkg", "GeoPackage"], ["kml", "KML"], ["geojson", "GeoJSON"]];
   const ENTRE_CARS = ["car_cobre_outros", "car_duplicado", "car_dentro_de_outro"];
   const OUTROS_PERFIS = ["retorno_revisao", "acima_15_modulos", "retificado_3x", "area_atipica"];
   const ATALHOS = [
     { id: "parados", titulo: "Parados há 5 anos ou mais", texto: "Cadastros sem análise criados há pelo menos 5 anos.", filtros: { perfis: ["fila_5_anos"] } },
     { id: "app", titulo: "Com área a recompor", texto: "Imóveis em camadas oficiais de APP a recompor.", filtros: { perfis: ["app_recompor"] } },
     { id: "mes", titulo: "Analisados no último mês", texto: "Concluíram a análise nos últimos 30 dias.", filtros: { analisado_desde: "30" } },
+    { id: "embargo-ibama", titulo: "Com embargo do IBAMA", texto: "Limite com área em comum com embargo vigente do IBAMA.", filtros: { perfis: ["embargo_ibama"] } },
     { id: "cobre", titulo: "Cobrem outros cadastros", texto: "CARs cujo limite contém 3 ou mais outros CARs ativos.", filtros: { perfis: ["car_cobre_outros"] } },
     { id: "indigena", titulo: "Sobre terra indígena", texto: "Sobreposição oficial com terra indígena.", filtros: { perfis: ["sobre_indigena"] } },
     { id: "grandes", titulo: "Grandes imóveis na fila", texto: "Acima de 15 módulos fiscais e sem análise.", filtros: { perfis: ["sem_analise", "acima_15_modulos"] } },
@@ -137,6 +142,7 @@
       { id: "etapa", titulo: "Etapa da análise", opcoes: ETAPAS.filter(([v]) => v !== "outro" || r.condicoes?.outro).map(([v, t]) => ({ rotulo: t, ativo: f.condicao === v, contagem: conta(r.condicoes, v), acao: { tipo: "campo", k: "condicao", v } })) },
       { id: "tempo", titulo: "Tempo desde a criação", opcoes: TEMPOS.map(([v, t]) => ({ rotulo: t, ativo: Number(f.anos_min) === v, acao: { tipo: "campo", k: "anos_min", v } })) },
       { id: "ambiental", titulo: "Ambiental e sobreposições", multipla: true, opcoes: AMBIENTAIS.map(perfil) },
+      { id: "ibama", titulo: "Fiscalização do IBAMA", multipla: true, opcoes: FISCALIZACAO.map(perfil) },
       { id: "entre-cars", titulo: "Sobreposição entre CARs", multipla: true, opcoes: ENTRE_CARS.map(perfil) },
       { id: "situacao", titulo: "Situação do cadastro", opcoes: SITUACOES.map(([v, t]) => ({ rotulo: t, ativo: f.status === v, contagem: conta(r.status, v), acao: { tipo: "campo", k: "status", v } })) },
       { id: "tipo", titulo: "Tipo de imóvel", opcoes: TIPOS.map(([v, t]) => ({ rotulo: t, ativo: f.tipo === v, acao: { tipo: "campo", k: "tipo", v } })) },
@@ -187,7 +193,10 @@
           <div class="rd-acoes">
             <button type="button" class="rd-botao-sec" data-gaveta="mudancas" title="Linha do tempo e mudanças registradas">Mudanças</button>
             <button type="button" class="rd-botao-sec" data-gaveta="dados" title="Sincronização, regras e qualidade dos dados">Sobre os dados</button>
-            <button type="button" class="rd-botao-sec" id="rd-csv" title="Baixar a lista do recorte em CSV">CSV</button>
+            <div class="rd-baixar">
+              <button type="button" class="rd-botao-sec" id="rd-baixar" aria-haspopup="menu" aria-expanded="false" title="Baixar o recorte em CSV, Shapefile, GeoPackage, KML ou GeoJSON">Baixar</button>
+              <div class="rd-menu" id="rd-menu-baixar" role="menu" hidden></div>
+            </div>
             <button type="button" class="rd-botao" data-gaveta="imoveis" id="rd-ver">Ver imóveis</button>
           </div>
         </div>
@@ -195,7 +204,11 @@
         <div class="rd-kpis" id="rd-kpis"></div>
         <div class="rd-grade">
           <section class="rd-tile rd-t-mapa">
-            <header><h2 id="rd-mapa-titulo">Onde estão</h2><button type="button" class="rd-mini" id="rd-area" title="Filtrar pelo que está visível no mapa">Filtrar área visível</button></header>
+            <header><h2 id="rd-mapa-titulo">Onde estão</h2><span class="rd-mapa-acoes"><button type="button" class="rd-mini" id="rd-area" title="Filtrar pelo que está visível no mapa">Filtrar área visível</button><button type="button" class="rd-mini" id="rd-expandir" aria-pressed="false" title="Abrir o mapa em tela cheia (Esc fecha)">Expandir</button></span></header>
+            <form class="rd-coord" id="rd-coord" role="search">
+              <input id="rd-coord-texto" autocomplete="off" aria-label="Ir para coordenada" placeholder="Coordenada: -3.45, -44.31 · 3°27'S 44°18'O · UTM 23S 512345 9618765">
+              <button type="submit" class="rd-mini">Ir</button>
+            </form>
             <div id="rd-mapa" class="rd-mapa"></div>
             <p class="rd-mapa-nota" id="rd-mapa-nota"></p>
           </section>
@@ -321,7 +334,7 @@
     const maior = Math.max(1, ...itens.map((i) => i.total));
     return `<div class="rd-colunas">${itens.map((i) => `
       <div class="rd-col" ${i.tip}><div class="rd-col-area"><div class="rd-col-barra" style="height:${i.total ? Math.max(2, (100 * i.total) / maior) : 0}%">
-        ${empilhado ? `<i class="rd-cor-demais" style="flex:${i.total - i.parado}"></i><i class="rd-cor-parado" style="flex:${i.parado}"></i>` : `<i class="${i.classe}" style="flex:1"></i>`}
+        ${empilhado ? `${i.total - i.parado ? `<i class="rd-cor-demais" style="flex:${i.total - i.parado}"></i>` : ""}${i.parado ? `<i class="rd-cor-parado" style="flex:${i.parado}"></i>` : ""}` : `<i class="${i.classe}" style="flex:1"></i>`}
       </div></div><span>${esc(i.rotulo)}</span></div>`).join("")}</div>`;
   }
 
@@ -387,50 +400,92 @@
   }
 
   /* ---------- Mapa ---------- */
-  const corPrioridade = (p) => (p >= 75 ? "#155f43" : p >= 50 ? "#3f9a6c" : p >= 25 ? "#8cc5a0" : "#d3eadb");
+  const faixa = (p) => (p >= 75 ? 3 : p >= 50 ? 2 : p >= 25 ? 1 : 0);
+  // Faixas baixas recuam (mais transparentes, contorno leve); as altas saltam à vista do analista.
+  const OPACIDADE = [0.32, 0.55, 0.85, 0.95];
+  const estiloLimite = (f) => {
+    const n = faixa(f.properties.prioridade);
+    return { color: n >= 2 ? "#3a0d05" : "#9a3a12", weight: n >= 2 ? 1 : 0.5, opacity: n >= 2 ? 0.9 : 0.55, fillColor: PRIORIDADES[n][2], fillOpacity: OPACIDADE[n] };
+  };
   let pedidoMapa = 0;
+
+  function criarMapa() {
+    // Zoom pelo scroll com passo fino; renderizador canvas com folga para arrastar sem "buracos".
+    s.mapa = L.map($("rd-mapa"), {
+      renderer: L.canvas({ padding: 0.5, tolerance: 4 }), scrollWheelZoom: true, wheelPxPerZoomLevel: 90,
+      wheelDebounceTime: 25, zoomSnap: 0.25, zoomDelta: 0.5, inertiaDeceleration: 2600,
+    }).setView([-5, -45], 6);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, keepBuffer: 4, updateWhenZooming: false, attribution: "© OpenStreetMap" }).addTo(s.mapa);
+    s.camada = L.layerGroup().addTo(s.mapa);
+    s.mapa.on("click", (e) => identificar(new URLSearchParams({ coordenada: `${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)}` })));
+  }
+
+  // Um só tooltip e um só destaque por camada, em vez de um por polígono: milhares de limites ficam leves.
+  function interativo(grupo, texto) {
+    let ativo = null;
+    grupo.bindTooltip((c) => texto(c.feature.properties), { sticky: true, direction: "top", offset: [0, -6] });
+    grupo.on("mouseover", (e) => {
+      if (ativo) grupo.resetStyle(ativo);
+      ativo = e.layer;
+      ativo.setStyle({ color: "#111", weight: 2.5, fillOpacity: 0.92 });
+      ativo.bringToFront();
+    });
+    grupo.on("mouseout", (e) => { grupo.resetStyle(e.layer); ativo = null; });
+  }
 
   async function renderMapa() {
     const r = s.recorte;
     if (!r || !window.L || raiz.offsetParent === null) return;
-    if (!s.mapa) {
-      s.mapa = L.map($("rd-mapa"), { preferCanvas: true, scrollWheelZoom: false }).setView([-5, -45], 6);
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(s.mapa);
-      s.camada = L.layerGroup().addTo(s.mapa);
-    }
+    if (!s.mapa) criarMapa();
     s.mapa.invalidateSize();
     const meu = ++pedidoMapa;
     const nota = $("rd-mapa-nota");
     const nome = s.ibge ? s.base.municipio[s.ibge]?.municipio : null;
+    // Só reenquadra quando muda o lugar (município ou área); trocar de filtro mantém a vista do analista.
+    const lugar = `${s.ibge || ""}|${s.f.bbox || ""}`;
+    const reenquadrar = lugar !== s.lugarMapa;
+    s.lugarMapa = lugar;
     if (s.ibge || s.f.bbox) {
       $("rd-mapa-titulo").textContent = nome ? `Imóveis de ${nome}` : "Imóveis na área do mapa";
+      $("rd-mapa").classList.add("carregando");
       const dados = await api(`/api/radar/mapa?${parametros()}`).catch(() => ({ features: [] }));
+      $("rd-mapa").classList.remove("carregando");
       if (meu !== pedidoMapa) return;
       s.camada.clearLayers();
       if (dados.features.length) {
-        const g = L.geoJSON(dados, {
-          style: (f) => ({ color: "#fff", weight: 0.5, fillColor: corPrioridade(f.properties.prioridade), fillOpacity: 0.9 }),
-          onEachFeature: (f, c) => c.bindTooltip(`${esc(f.properties.codigo)}<br>Prioridade ${f.properties.prioridade}`),
-        }).addTo(s.camada);
-        if (!s.f.bbox) s.mapa.fitBounds(g.getBounds(), { padding: [10, 10] });
-        nota.innerHTML = `<span>${numero(dados.features.length)} limites${dados.truncado ? `, os ${numero(dados.limite)} de maior prioridade` : ""}</span><span class="rd-leg">${PRIORIDADES.map(([, rot, cor]) => `<i style="background:${cor}"></i>${rot}`).join(" ")}</span>`;
+        const g = L.geoJSON(dados, { style: estiloLimite }).addTo(s.camada);
+        interativo(g, (p) => `<strong>${esc(p.codigo)}</strong><br>Prioridade ${p.prioridade}`);
+        if (reenquadrar && !s.f.bbox) s.mapa.fitBounds(g.getBounds(), { padding: [10, 10] });
+        nota.innerHTML = `<span>${numero(dados.features.length)} limites${dados.truncado ? `, os ${numero(dados.limite)} de maior prioridade` : ""} · role para zoom, clique para identificar</span><span class="rd-leg">Prioridade ${PRIORIDADES.map(([, rot, cor]) => `<i style="background:${cor}"></i>${rot}`).join(" ")}</span>`;
         return;
       }
       nota.textContent = "Os limites deste recorte ainda não estão no índice espacial; mostrando os municípios.";
     } else {
       $("rd-mapa-titulo").textContent = "Onde estão";
-      nota.textContent = "Círculo proporcional aos imóveis do recorte. Clique para focar.";
+      nota.innerHTML = `<span>Círculo proporcional aos imóveis do recorte. Clique para focar.</span><span class="rd-leg"><i style="background:${PRIORIDADES[1][2]}"></i>Municípios <i style="background:${COR_DESTAQUE}"></i>Em foco</span>`;
     }
     s.camada.clearLayers();
     const lista = r.municipios.map((m) => ({ ...s.base.municipio[m.ibge], ...m })).filter((m) => m.lat !== null && m.lat !== undefined);
     const maior = Math.max(1, ...lista.map((m) => m.total));
     for (const m of lista) {
       const ativo = m.ibge === s.ibge;
-      L.circleMarker([m.lat, m.lon], { radius: 3 + 16 * Math.sqrt(m.total / maior), color: "#fff", weight: ativo ? 2.5 : 1, fillColor: ativo ? "#c2692a" : "#245244", fillOpacity: 0.72 })
-        .bindTooltip(`<strong>${esc(m.municipio)}</strong><br>${numero(m.total)} imóveis no recorte<br>${numero(m.sem_analise)} aguardando análise`)
+      const estilo = { color: ativo ? "#0b3a5a" : "#5a1606", weight: ativo ? 2.5 : 1, fillColor: ativo ? COR_DESTAQUE : PRIORIDADES[1][2], fillOpacity: 0.7 };
+      L.circleMarker([m.lat, m.lon], { radius: 3 + 16 * Math.sqrt(m.total / maior), ...estilo })
+        .bindTooltip(`<strong>${esc(m.municipio)}</strong><br>${numero(m.total)} imóveis no recorte<br>${numero(m.sem_analise)} aguardando análise`, { direction: "top" })
+        .on("mouseover", (e) => e.target.setStyle({ weight: 2.5, color: "#111", fillOpacity: 0.9 }))
+        .on("mouseout", (e) => e.target.setStyle(estilo))
         .on("click", () => { s.ibge = m.ibge; atualizar(); }).addTo(s.camada);
     }
-    if (lista.length && !s.ibge && !s.f.bbox) s.mapa.fitBounds(lista.map((m) => [m.lat, m.lon]), { padding: [20, 20], maxZoom: 9 });
+    if (reenquadrar && lista.length && !s.ibge && !s.f.bbox) s.mapa.fitBounds(lista.map((m) => [m.lat, m.lon]), { padding: [20, 20], maxZoom: 9 });
+  }
+
+  function mapaCheio(abrir) {
+    const tile = raiz.querySelector(".rd-t-mapa");
+    tile.classList.toggle("cheio", abrir);
+    document.body.classList.toggle("rd-mapa-aberto", abrir);
+    $("rd-expandir").textContent = abrir ? "Fechar" : "Expandir";
+    $("rd-expandir").setAttribute("aria-pressed", String(abrir));
+    setTimeout(() => s.mapa?.invalidateSize({ pan: false }), 30);
   }
 
   /* ---------- Gaveta: imóveis ---------- */
@@ -455,8 +510,23 @@
             <dt>Criado em</dt><dd>${dataBr(i.data_criacao)}</dd><dt>Atualizado em</dt><dd>${dataBr(i.data_atualizacao)}</dd>
             <dt>Módulos fiscais</dt><dd>${decimal(i.modulos_fiscais, 2)}</dd><dt>Retificações</dt><dd>${i.retificacoes === null ? "—" : numero(i.retificacoes)}</dd></dl>
             <div class="linha-cadastro" data-linha="${esc(i.codigo_car)}"></div>
-            ${podeConsultar() ? `<button type="button" class="rd-botao-sec" data-cadastro="${esc(i.codigo_car)}">Ver cadastro e camadas no SICAR</button>` : ""}</div>
+            <div class="rd-acoes-imovel">
+              <button type="button" class="rd-botao-sec" data-ver-mapa="${esc(i.codigo_car)}">Ver no mapa</button>
+              ${podeConsultar() ? `<button type="button" class="rd-botao-sec" data-cadastro="${esc(i.codigo_car)}">Ver cadastro e camadas no SICAR</button>` : ""}
+            </div>
+            <div class="rd-baixar-imovel">
+              <select data-formato-imovel aria-label="Formato das camadas">${FORMATOS_GEO.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>
+              <button type="button" class="rd-botao-sec" data-baixar-imovel="${esc(i.codigo_car)}">Baixar limite, RL e APP</button>
+              <small>Busca as camadas na Consulta Pública do SICAR; pode levar alguns segundos.</small>
+            </div></div>
         </div></td></tr>`).join("")}</tbody></table></div>`;
+  }
+
+  function blocoIbama(ib) {
+    if (!ib || !ib.calculado || (!ib.embargos.length && !ib.autos.length)) return "";
+    const embargos = ib.embargos.map((e) => `<tr><td>Embargo ${esc(e.num_tad || "")}</td><td>${dataBr(e.data)}</td><td>${esc(e.tipo_area || "—")}</td><td class="num">${decimal(e.area_comum_ha, 1)} ha em comum</td></tr>`);
+    const autos = ib.autos.map((a) => `<tr><td>Auto ${esc(a.numero || "")}${a.serie ? `-${esc(a.serie)}` : ""}</td><td>${dataBr(a.data)}</td><td>${esc(a.tipo || "—")}</td><td class="num">${esc(a.situacao || "")}</td></tr>`);
+    return `<h4 class="rd-entre-h">Fiscalização do IBAMA no limite</h4><table class="rd-entre-cars"><tbody>${[...embargos, ...autos].join("")}</tbody></table><p class="rd-nota">Dados abertos do IBAMA. O ponto de um auto marca o local da autuação e não identifica o autuado.</p>`;
   }
 
   function blocoEntreCars(sc) {
@@ -478,7 +548,7 @@
         ...(d.no_indice_desde ? [[d.no_indice_desde, `No índice, com condição: ${esc(d.condicao || "—")}`]] : []),
         ...d.historico.map((h) => [h.dia, `${EVENTOS[h.evento] || h.evento}${h.evento === "condicao" ? `: ${esc(rotulo(h.condicao_anterior))} → ${esc(rotulo(h.condicao_nova))}` : h.evento === "situacao" ? `: ${esc(h.status_anterior)} → ${esc(h.status_novo)}` : ""}`]),
       ];
-      alvo.innerHTML = `<h4>Linha do tempo do cadastro</h4><ol class="linha-eventos">${passos.map(([dia, texto]) => `<li><time>${dataBr(dia)}</time><span>${texto}</span></li>`).join("")}</ol>${d.area_limite_ha ? `<p class="rd-nota">Área do limite no índice espacial: ${decimal(d.area_limite_ha, 2)} ha.</p>` : ""}${blocoEntreCars(d.sobreposicao_car)}`;
+      alvo.innerHTML = `<h4>Linha do tempo do cadastro</h4><ol class="linha-eventos">${passos.map(([dia, texto]) => `<li><time>${dataBr(dia)}</time><span>${texto}</span></li>`).join("")}</ol>${d.area_limite_ha ? `<p class="rd-nota">Área do limite no índice espacial: ${decimal(d.area_limite_ha, 2)} ha.</p>` : ""}${blocoIbama(d.ibama)}${blocoEntreCars(d.sobreposicao_car)}`;
     } catch {
       alvo.textContent = "";
     }
@@ -630,8 +700,7 @@
       renderAnos(r);
       renderRanking();
       $("rd-ver").textContent = `Ver ${compacto(r.total)} imóveis`;
-      $("rd-csv").disabled = r.total > 50000 || !r.total;
-      $("rd-csv").title = r.total > 50000 ? `O CSV aceita até 50.000 imóveis; filtre o recorte (hoje ${numero(r.total)}).` : "Baixar a lista do recorte em CSV";
+      $("rd-baixar").disabled = !r.total;
       renderMapa();
       if (s.gaveta === "imoveis") { s.pagina = 1; renderTabela(); }
       if (s.gaveta === "mudancas") renderMudancas();
@@ -700,22 +769,104 @@
   }
   document.addEventListener("click", (e) => { if (caixaInfo && !e.target.closest(".rd-info")) { caixaInfo.remove(); caixaInfo = null; } });
 
-  async function baixarCsv(botao) {
+  function mostrarErroTopo(mensagem) {
+    $("rd-erro").textContent = mensagem;
+    $("rd-erro").hidden = !mensagem;
+  }
+
+  async function baixarArquivo(url, botao, nomePadrao) {
+    const texto = botao.textContent;
     botao.disabled = true;
-    $("rd-erro").hidden = true;
+    botao.textContent = "Gerando…";
+    mostrarErroTopo("");
     try {
-      const resposta = await fetch(`/api/radar/fila/export?${parametros({ ordem: s.ordem })}`);
+      const resposta = await fetch(url);
       if (!resposta.ok) throw new Error((await resposta.json().catch(() => ({}))).detail || "Não foi possível gerar o arquivo.");
+      const nome = /filename="?([^";]+)"?/.exec(resposta.headers.get("Content-Disposition") || "")?.[1] || nomePadrao;
       const link = document.createElement("a");
       link.href = URL.createObjectURL(await resposta.blob());
-      link.download = `radar_car_${s.uf.toLowerCase()}${s.ibge ? `_${s.ibge}` : ""}.csv`;
+      link.download = nome;
       link.click();
-      URL.revokeObjectURL(link.href);
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     } catch (erro) {
-      $("rd-erro").textContent = erro.message;
-      $("rd-erro").hidden = false;
+      mostrarErroTopo(erro.message);
     } finally {
       botao.disabled = false;
+      botao.textContent = texto;
+    }
+  }
+
+  async function abrirMenuBaixar(forcarFechar = false) {
+    const menu = $("rd-menu-baixar");
+    const abrir = !forcarFechar && menu.hidden;
+    menu.hidden = !abrir;
+    $("rd-baixar").setAttribute("aria-expanded", String(abrir));
+    if (!abrir) return;
+    menu.innerHTML = '<p class="rd-nota">Calculando o recorte…</p>';
+    try {
+      const p = await api(`/api/radar/fila/export/previa?${parametros()}`);
+      const motivoGeo = !p.com_limite ? "Nenhum imóvel deste recorte tem limite carregado ainda."
+        : p.com_limite > p.limite_geo ? `Até ${numero(p.limite_geo)} imóveis com limite; escolha um município ou mais filtros.` : "";
+      const motivoCsv = p.total > p.limite_csv ? `Até ${numero(p.limite_csv)} imóveis; filtre o recorte.` : "";
+      const opcao = (codigo, rotulo, descricao, motivo) => `<button type="button" role="menuitem" data-baixar="${codigo}" ${motivo ? "disabled" : ""} title="${esc(motivo || descricao)}"><strong>${rotulo}</strong><small>${esc(motivo || descricao)}</small></button>`;
+      menu.innerHTML = `
+        <p class="rd-menu-titulo">${numero(p.total)} imóveis no recorte · ${numero(p.com_limite)} com limite</p>
+        ${opcao("csv", "CSV", "Planilha com os atributos, sem geometria.", motivoCsv)}
+        ${p.formatos.map((f) => opcao(f.codigo, f.rotulo, f.descricao, motivoGeo)).join("")}
+        <p class="rd-nota">Arquivos geográficos vêm em .zip com LEIAME. Limites simplificados (~2 m): não servem para medição oficial.</p>`;
+    } catch (erro) {
+      menu.innerHTML = `<p class="rd-nota">${esc(erro.message)}</p>`;
+    }
+  }
+
+  /* ---------- Mapa: destaque, coordenada e identificação ---------- */
+  function destacar(feature) {
+    if (!s.mapa) return;
+    s.destaque?.remove();
+    s.destaque = L.geoJSON(feature, { style: { color: COR_DESTAQUE, weight: 3.5, fillColor: COR_DESTAQUE, fillOpacity: 0.18, dashArray: "6 4" } }).addTo(s.mapa);
+    s.mapa.fitBounds(s.destaque.getBounds(), { padding: [30, 30], maxZoom: 15 });
+  }
+
+  async function verNoMapa(codigo) {
+    abrirGaveta(null);
+    try {
+      destacar(await api(`/api/radar/imovel/${encodeURIComponent(codigo)}/limite`));
+      $("rd-mapa-nota").textContent = `Destacado: ${codigo}`;
+    } catch (erro) {
+      mostrarErroTopo(erro.message);
+    }
+  }
+
+  function parametrosCoordenada(texto) {
+    const utm = /^\s*utm\s*(\d{2})\s*([ns])?\s+([\d.,]+)\s+([\d.,]+)\s*$/i.exec(texto);
+    if (!utm) return new URLSearchParams({ coordenada: texto });
+    const metros = (v) => v.replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");
+    return new URLSearchParams({ fuso: utm[1], hemisferio: (utm[2] || "S").toUpperCase(), leste: metros(utm[3]), norte: metros(utm[4]) });
+  }
+
+  async function identificar(parametrosPonto) {
+    if (!s.mapa) return;
+    try {
+      const d = await api(`/api/radar/ponto?${parametrosPonto}`);
+      const lugar = [d.ponto.lat, d.ponto.lon];
+      const lista = d.imoveis.length
+        ? `<ul class="rd-ponto-lista">${d.imoveis.slice(0, 6).map((i) => `<li><code>${esc(i.codigo_car)}</code><small>${esc(ETAPA[i.condicao_grupo] || i.condicao || "")} · prioridade ${i.prioridade_sugerida} · ${decimal(i.area_ha, 1)} ha</small>
+            <span><button type="button" class="rd-mini" data-ver-mapa="${esc(i.codigo_car)}">Ver limite</button>${podeConsultar() ? `<button type="button" class="rd-mini" data-cadastro="${esc(i.codigo_car)}">Cadastro</button>` : ""}</span></li>`).join("")}</ul>${d.imoveis.length > 1 ? '<p class="rd-nota">Mais de um CAR neste ponto: veja "Sobreposição entre CARs".</p>' : ""}`
+        : `<p>Nenhum limite do índice contém este ponto.</p>${d.municipio_proximo && !d.municipio_proximo.tem_limites ? `<p class="rd-nota">Os limites de ${esc(d.municipio_proximo.nome)} ainda não foram carregados.</p>` : ""}`;
+      if (s.mapa.getZoom() < 12) s.mapa.setView(lugar, 13, { animate: false });
+      else s.mapa.panTo(lugar, { animate: false });
+      s.marcador?.remove();
+      s.marcador = L.circleMarker(lugar, { radius: 7, color: "#fff", weight: 2.5, fillColor: COR_DESTAQUE, fillOpacity: 1 }).addTo(s.mapa);
+      const popup = L.popup({ minWidth: 260, maxWidth: 320, autoPanPadding: [20, 20] }).setLatLng(lugar)
+        .setContent(`<div class="rd-balao"><strong>${decimal(d.ponto.lat, 5)}, ${decimal(d.ponto.lon, 5)}</strong>${lista}</div>`).openOn(s.mapa);
+      // Os botões do balão ficam fora do painel; liga os cliques aqui.
+      popup.getElement()?.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (b?.dataset.verMapa) verNoMapa(b.dataset.verMapa);
+        if (b?.dataset.cadastro) openPropertyDetails(b.dataset.cadastro);
+      });
+    } catch (erro) {
+      mostrarErroTopo(erro.message);
     }
   }
 
@@ -751,13 +902,25 @@
     }
     if (el("[data-ranking]")) { s.ranking = el("[data-ranking]").dataset.ranking; return renderRanking(); }
     if (el("[data-voltar-uf]")) { s.ibge = null; return atualizar(); }
+    if (alvo.id === "rd-expandir") return mapaCheio(!raiz.querySelector(".rd-t-mapa").classList.contains("cheio"));
     if (alvo.id === "rd-area" && s.mapa) {
       const b = s.mapa.getBounds();
       const fixo = (v) => Number(v.toFixed(5));
       definir({ bbox: [fixo(b.getWest()), fixo(b.getSouth()), fixo(b.getEast()), fixo(b.getNorth())] });
       return atualizar();
     }
-    if (alvo.id === "rd-csv") return baixarCsv(alvo);
+    if (alvo.id === "rd-baixar") return abrirMenuBaixar();
+    if (el("[data-baixar]")) {
+      const formato = el("[data-baixar]").dataset.baixar;
+      abrirMenuBaixar(true);
+      return baixarArquivo(`/api/radar/fila/export?${parametros({ ordem: s.ordem })}&formato=${formato}`, $("rd-baixar"), `radar_car.${formato === "csv" ? "csv" : "zip"}`);
+    }
+    if (el("[data-ver-mapa]")) return verNoMapa(el("[data-ver-mapa]").dataset.verMapa);
+    if (el("[data-baixar-imovel]")) {
+      const botao = el("[data-baixar-imovel]");
+      const formato = botao.parentElement.querySelector("[data-formato-imovel]").value;
+      return baixarArquivo(`/api/imoveis/${encodeURIComponent(botao.dataset.baixarImovel)}/download?formato=${formato}`, botao, "imovel.zip");
+    }
     if (el("[data-gaveta]")) return abrirGaveta(el("[data-gaveta]").dataset.gaveta);
     if (alvo.id === "rd-fechar" || alvo.id === "rd-veu") return abrirGaveta(null);
     if (el("[data-pagina]")) { s.pagina = Number(el("[data-pagina]").dataset.pagina); return renderTabela(); }
@@ -773,9 +936,15 @@
     if (alvo.id === "rd-recolher") return trilhoAberto(false);
     if (alvo.id === "rd-abrir-trilho") return trilhoAberto(innerWidth <= 900 ? !raiz.querySelector(".rd-app").classList.contains("trilho-aberto") : true);
   });
+  document.addEventListener("click", (e) => { if (!e.target.closest(".rd-baixar")) { const m = $("rd-menu-baixar"); if (m && !m.hidden) abrirMenuBaixar(true); } });
+  $("rd-coord").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const texto = $("rd-coord-texto").value.trim();
+    if (texto) identificar(parametrosCoordenada(texto));
+  });
   raiz.addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr.rd-linha")) { e.preventDefault(); e.target.click(); }
-    if (e.key === "Escape") { if (s.gaveta) abrirGaveta(null); caixaInfo?.remove(); caixaInfo = null; }
+    if (e.key === "Escape") { if (raiz.querySelector(".rd-t-mapa.cheio")) mapaCheio(false); if (s.gaveta) abrirGaveta(null); caixaInfo?.remove(); caixaInfo = null; }
   });
   $("rd-grupos").addEventListener("toggle", (e) => {
     const d = e.target;

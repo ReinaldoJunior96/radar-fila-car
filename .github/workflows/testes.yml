@@ -30,6 +30,8 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: api/requirements.txt
+      - name: GDAL para os testes de exportação
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gdal-bin
       - run: pip install -r api/requirements.txt
       - name: Testes da API
         working-directory: api

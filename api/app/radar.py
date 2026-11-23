@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
-from . import classificacao, sicar, sync_indice
+from . import classificacao, indice, sicar, sync_indice
 from .sicar import InvalidFilter
 
 CONDICOES = {
@@ -57,6 +57,7 @@ ESTADOS = [
     {"uf": "TO", "nome": "Tocantins"},
 ]
 LIMITE_EXPORTACAO = 50000
+LIMITE_EXPORTACAO_GEO = 20000
 AVISO = (
     "Perfis e prioridade organizam dados públicos declaratórios para triagem. "
     "Não indicam regularidade ou irregularidade ambiental."
@@ -234,6 +235,99 @@ def exportar(filtro: FiltroFila) -> tuple[str, int]:
                 item["prioridade_sugerida"], "; ".join(perfil["rotulo"] for perfil in item["perfis"]),
             ])
     return saida.getvalue(), total
+
+
+def previa_exportacao(filtro: FiltroFila) -> dict[str, Any]:
+    """Quantos imóveis o recorte tem e quantos já têm limite no índice espacial."""
+    filtro.validar()
+    where, valores = filtro.where()
+    with sicar.pool.connection() as conn:
+        linha = conn.execute(
+            f"""SELECT count(*) AS total, count(g.cod_imovel) AS com_limite
+                FROM (SELECT cod_imovel FROM indice_imovel WHERE {where}) AS i
+                LEFT JOIN geometria_imovel AS g USING (cod_imovel)""",
+            valores,
+        ).fetchone()
+    return {
+        "total": linha["total"], "com_limite": linha["com_limite"],
+        "limite_csv": LIMITE_EXPORTACAO, "limite_geo": LIMITE_EXPORTACAO_GEO, "chamadas_sicar": 0,
+    }
+
+
+def camadas_recorte(filtro: FiltroFila) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Feições do recorte com os atributos do índice, sem chamar o SICAR."""
+    from .geo import esquema
+
+    previa = previa_exportacao(filtro)
+    if previa["com_limite"] > LIMITE_EXPORTACAO_GEO:
+        raise InvalidFilter(
+            f"O download geográfico aceita até {LIMITE_EXPORTACAO_GEO:,} imóveis com limite; "
+            f"este recorte tem {previa['com_limite']:,}. Escolha um município ou mais filtros.".replace(",", ".")
+        )
+    where, valores = filtro.where()
+    hoje = date.today()
+    with sicar.pool.connection() as conn:
+        linhas = conn.execute(
+            f"""SELECT i.*, ST_AsGeoJSON(g.geom, 7)::json AS geometria
+                FROM (SELECT * FROM indice_imovel WHERE {where}) AS i
+                JOIN geometria_imovel AS g USING (cod_imovel)
+                ORDER BY {ORDENS[filtro.ordem]}""",
+            valores,
+        ).fetchall()
+    features = [
+        {"type": "Feature", "geometry": linha.pop("geometria"), "properties": esquema.propriedades(_item(linha, hoje))}
+        for linha in linhas
+    ]
+    return features, previa
+
+
+def dados_ate(uf: str) -> str | None:
+    with sicar.pool.connection() as conn:
+        linha = conn.execute("SELECT marca FROM sync_estado WHERE uf = %s", (uf,)).fetchone()
+    return linha["marca"].isoformat() if linha and linha["marca"] else None
+
+
+def limite_imovel(codigo: str) -> dict[str, Any] | None:
+    with sicar.pool.connection() as conn:
+        linha = conn.execute(
+            """SELECT i.cod_imovel, i.prioridade, i.municipio, ST_AsGeoJSON(g.geom, 6)::json AS geometria
+               FROM geometria_imovel AS g JOIN indice_imovel AS i USING (cod_imovel) WHERE g.cod_imovel = %s""",
+            (codigo,),
+        ).fetchone()
+    if not linha:
+        return None
+    return {
+        "type": "Feature", "geometry": linha["geometria"],
+        "properties": {"codigo": linha["cod_imovel"], "prioridade": linha["prioridade"], "municipio": linha["municipio"]},
+    }
+
+
+def imoveis_no_ponto(ponto_sql: str, valores: list[Any], limite: int = 20) -> dict[str, Any]:
+    """Imóveis do índice cujo limite contém o ponto. `ponto_sql` é uma expressão PostGIS em SRID 4674."""
+    hoje = date.today()
+    with sicar.pool.connection() as conn:
+        ponto = conn.execute(
+            f"SELECT ST_X(p) AS lon, ST_Y(p) AS lat FROM (SELECT {ponto_sql} AS p) AS q", valores
+        ).fetchone()
+        linhas = conn.execute(
+            f"""SELECT i.* FROM geometria_imovel AS g JOIN indice_imovel AS i USING (cod_imovel)
+                WHERE ST_Contains(g.geom, {ponto_sql})
+                ORDER BY i.status = 'CA', i.prioridade DESC LIMIT %s""",
+            [*valores, limite],
+        ).fetchall()
+        municipio = conn.execute(
+            f"""SELECT m.nome, m.ibge,
+                       EXISTS (SELECT 1 FROM geometria_imovel AS g WHERE g.uf = m.uf AND g.ibge = m.ibge) AS tem_limites
+                FROM municipio_ref AS m
+                ORDER BY ST_SetSRID(ST_MakePoint(m.lon, m.lat), 4674) <-> {ponto_sql} LIMIT 1""",
+            valores,
+        ).fetchone()
+    return {
+        "ponto": {"lon": round(ponto["lon"], 6), "lat": round(ponto["lat"], 6)},
+        "imoveis": [_item(linha, hoje) for linha in linhas],
+        "municipio_proximo": municipio,
+        "chamadas_sicar": 0,
+    }
 
 
 def resumo(uf: str, ibge: int | None = None) -> dict[str, Any]:
@@ -445,6 +539,7 @@ TAREFAS = [
     ("conferencia", "Conferência de totais", 7, "ultima_conferencia"),
     ("retificacoes", "Retificações", 30, "retificacoes_em"),
     ("geometrias", "Limites dos imóveis", None, "geometrias_em"),
+    ("ibama", "Embargos e autos do IBAMA", 7, "ibama_em"),
 ]
 
 
@@ -609,6 +704,22 @@ def imovel(codigo: str) -> dict[str, Any] | None:
                WHERE s.cod_imovel = %s ORDER BY s.area_ha DESC LIMIT 50""",
             (codigo,),
         ).fetchall()
+        ibama = {"embargos": [], "autos": []}
+        if geometria:
+            ibama["embargos"] = conn.execute(
+                """SELECT e.num_tad, e.data, e.tipo_area, e.area_ha AS area_embargo_ha,
+                          round((ST_Area(ST_Intersection(g.geom, e.geom)::geography) / 10000)::numeric, 2) AS area_comum_ha
+                   FROM geometria_imovel AS g JOIN embargo_ibama AS e ON ST_Intersects(g.geom, e.geom)
+                   WHERE g.cod_imovel = %s AND ST_Area(ST_Intersection(g.geom, e.geom)::geography) >= %s
+                   ORDER BY e.data DESC NULLS LAST LIMIT 30""",
+                (codigo, indice.AREA_MINIMA_EMBARGO_M2),
+            ).fetchall()
+            ibama["autos"] = conn.execute(
+                """SELECT a.numero, a.serie, a.data, a.tipo, a.situacao
+                   FROM geometria_imovel AS g JOIN auto_infracao_ibama AS a ON ST_Contains(g.geom, a.geom)
+                   WHERE g.cod_imovel = %s ORDER BY a.data DESC NULLS LAST LIMIT 30""",
+                (codigo,),
+            ).fetchall()
         total_sobre = conn.execute(
             "SELECT count(*) AS n FROM sobreposicao_car WHERE cod_imovel = %s", (codigo,)
         ).fetchone()["n"]
@@ -619,6 +730,14 @@ def imovel(codigo: str) -> dict[str, Any] | None:
             {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in h.items()} for h in historico
         ],
         "area_limite_ha": float(geometria["area"]) if geometria else None,
+        "ibama": {
+            "calculado": bool(geometria),
+            "embargos": [
+                {**e, "data": _texto(e["data"]), "area_comum_ha": float(e["area_comum_ha"]) if e["area_comum_ha"] is not None else None}
+                for e in ibama["embargos"]
+            ],
+            "autos": [{**a, "data": _texto(a["data"])} for a in ibama["autos"]],
+        },
         "sobreposicao_car": {
             "calculada": bool(geometria),
             "total": total_sobre,

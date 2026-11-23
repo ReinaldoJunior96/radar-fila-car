@@ -29,6 +29,8 @@ ESTADOS = {
 PERFIS_TEXTO = [
     (r"sem analise|nao analisad|aguardando analise|na fila|parad[oa]s?|esperando analise", "sem_analise"),
     (r"app a recompor|recompor|recomposicao", "app_recompor"),
+    (r"(embargo|embargad\w*) (do|pelo) ibama|ibama\b.*\bembarg", "embargo_ibama"),
+    (r"autuad|autos? de infracao|multad", "auto_ibama"),
     (r"embargo|embargad", "sobre_embargo"),
     (r"indigena", "sobre_indigena"),
     (r"unidades? de conservacao", "sobre_uc"),
@@ -100,6 +102,8 @@ def interpretar(pergunta: str, uf: str, municipios: list[dict[str, Any]]) -> Int
         if re.search(padrao, texto):
             perfis.append(codigo)
             item.anotar("Perfil", classificacao.POR_CODIGO[codigo].rotulo)
+    if "embargo_ibama" in perfis and "sobre_embargo" in perfis:
+        perfis.remove("sobre_embargo")  # "embargo do IBAMA" pede a base do IBAMA, não o indicador do SICAR
     if perfis:
         filtro["perfis"] = perfis
     if "sobreposic" in texto and not any(codigo.startswith(("sobre_", "car_")) for codigo in perfis):
