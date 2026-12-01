@@ -12,7 +12,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from . import classificacao
+from . import classificacao, sicar
 from .fonte import Municipio
 
 COLUNAS = [
@@ -234,8 +234,21 @@ def gravar_cadastro(
     return {"registros": len(linhas), "novos": novos, "alterados": alterados, "removidos": removidos}
 
 
+# Parte dos cadastros do SICAR traz metros (UTM) no lugar de graus. Um único limite assim leva o mapa
+# do município para o mundo inteiro e faz o QGIS abrir os arquivos exportados numa área vazia.
+LIMITE_NO_BRASIL = "geom @ ST_MakeEnvelope({}, {}, {}, {}, 4674)".format(*sicar.BRASIL)
+
+
+def remover_geometrias_invalidas(conn: psycopg.Connection[Any], uf: str) -> int:
+    """Apaga do índice espacial os limites fora do Brasil. O cadastro do imóvel continua no índice."""
+    return conn.execute(f"DELETE FROM geometria_imovel WHERE uf = %s AND NOT ({LIMITE_NO_BRASIL})", (uf,)).rowcount
+
+
 def gravar_geometrias(conn: psycopg.Connection[Any], itens: Iterable[tuple[str, dict[str, Any]]]) -> int:
-    """Grava limites simplificados (cerca de 2 m) com índice espacial. Só para imóveis já indexados."""
+    """Grava limites simplificados (cerca de 2 m) com índice espacial. Só para imóveis já indexados.
+
+    Limites com coordenadas fora do Brasil não entram, e o limite anterior do imóvel é removido.
+    """
     with conn.cursor() as cursor:
         cursor.execute("CREATE TEMP TABLE entrada_geometria (codigo text, geojson text) ON COMMIT DROP")
         with cursor.copy("COPY entrada_geometria FROM STDIN") as copy:
@@ -243,18 +256,26 @@ def gravar_geometrias(conn: psycopg.Connection[Any], itens: Iterable[tuple[str, 
                 if codigo and geometria:
                     copy.write_row((codigo, json.dumps(geometria)))
         cursor.execute(
-            """INSERT INTO geometria_imovel (cod_imovel, uf, ibge, geom)
-               SELECT codigo, uf, ibge, geom FROM (
+            f"""CREATE TEMP TABLE nova_geometria ON COMMIT DROP AS
+               SELECT codigo, uf, ibge, geom, {LIMITE_NO_BRASIL} AS valida FROM (
                    SELECT e.codigo, i.uf, i.ibge,
                           ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SimplifyPreserveTopology(
                               ST_SetSRID(ST_GeomFromGeoJSON(e.geojson), 4674), 0.00002)), 3)) AS geom
                    FROM entrada_geometria AS e JOIN indice_imovel AS i ON i.cod_imovel = e.codigo
-               ) AS g WHERE NOT ST_IsEmpty(geom)
+               ) AS g WHERE NOT ST_IsEmpty(geom)"""
+        )
+        cursor.execute(
+            """DELETE FROM geometria_imovel AS g USING nova_geometria AS n
+               WHERE g.cod_imovel = n.codigo AND NOT n.valida"""
+        )
+        cursor.execute(
+            """INSERT INTO geometria_imovel (cod_imovel, uf, ibge, geom)
+               SELECT codigo, uf, ibge, geom FROM nova_geometria WHERE valida
                ON CONFLICT (cod_imovel) DO UPDATE SET geom = excluded.geom, uf = excluded.uf,
                  ibge = excluded.ibge, atualizado_em = now()"""
         )
         gravados = cursor.rowcount
-        cursor.execute("DROP TABLE entrada_geometria")
+        cursor.execute("DROP TABLE entrada_geometria, nova_geometria")
     return gravados
 
 

@@ -17,7 +17,7 @@
     <script defer src="/conhecimento.js"></script>
     <script defer src="/nav.js"></script>
   </head>
-  <body>
+  <body class="area-radar">
     <header class="topbar">
       <a class="brand" href="/" aria-label="CAR em Recorte, início">
         <span class="brand-mark" aria-hidden="true"><span></span></span>
@@ -174,14 +174,18 @@
               <h2 id="results-title">Imóveis rurais</h2>
               <p id="results-summary" class="results-summary">Aplique os filtros para listar os imóveis.</p>
             </div>
-            <div class="export-actions">
-              <button id="export-csv" class="secondary-button" type="button" disabled>Baixar CSV</button>
-              <button id="export-geojson" class="secondary-button" type="button" disabled>Baixar GeoJSON</button>
+            <div class="export-actions" role="group" aria-label="Baixar o resultado">
+              <span class="export-label">Baixar</span>
+              <button id="export-csv" class="secondary-button" type="button" disabled>CSV</button>
+              <button id="export-shp" class="secondary-button" type="button" disabled>Shapefile</button>
+              <button id="export-kml" class="secondary-button" type="button" disabled>KML</button>
+              <button id="export-gpkg" class="secondary-button" type="button" disabled>GeoPackage</button>
+              <button id="export-geojson" class="secondary-button" type="button" disabled>GeoJSON</button>
             </div>
           </div>
           <div class="metrics-grid" aria-label="Métricas desta consulta" aria-live="polite">
             <div class="metric-card"><span>Registros encontrados</span><strong id="metric-records">—</strong><small id="metric-returned">— nesta página</small></div>
-            <div class="metric-card"><span>Exportação gerada</span><strong id="metric-export">Ainda não baixada</strong><small id="metric-export-detail">Baixe CSV ou GeoJSON para medir</small></div>
+            <div class="metric-card"><span>Exportação gerada</span><strong id="metric-export">Ainda não baixada</strong><small id="metric-export-detail">Baixe um arquivo para medir</small></div>
             <div class="metric-card"><span>SICAR atualizado até</span><strong id="metric-base">—</strong><small id="metric-base-detail">Consultado ao vivo</small></div>
             <div class="metric-card"><span>Tempo de resposta</span><strong id="metric-query-time">—</strong><small id="metric-cache">Medido neste navegador</small></div>
             <div class="metric-card"><span>Chamadas poupadas ao SICAR</span><strong id="metric-saved">—</strong><small id="metric-saved-detail">Desde o início do cache</small></div>

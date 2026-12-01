@@ -148,6 +148,33 @@ class Sincronizacao(unittest.TestCase):
         codigos = [l[0] for l in self.conn.execute(f"SELECT cod_imovel FROM indice_imovel WHERE {where}", valores)]
         self.assertEqual(codigos, ["C"])
 
+    def test_limite_fora_do_brasil_nao_entra_e_remove_o_anterior(self):
+        self.carga(FonteFalsa(self.base))
+        poligono = lambda x, y, d: {"type": "Polygon", "coordinates": [[[x, y], [x + d, y], [x + d, y + d], [x, y + d], [x, y]]]}
+        bom, metros = poligono(-44.0, -3.0, .01), poligono(44888087, 239074544, 100)
+        self.assertFalse(sicar.coordinates_valid(metros))
+        self.assertEqual(indice.gravar_geometrias(self.conn, [("A", bom), ("C", metros)]), 1)
+        self.assertEqual(indice.gravar_geometrias(self.conn, [("A", metros), ("B", bom)]), 1)
+        self.assertEqual([l[0] for l in self.conn.execute("SELECT cod_imovel FROM geometria_imovel")], ["B"])
+        self.assertEqual(self.valor("SELECT count(*) FROM indice_imovel WHERE cod_imovel = 'A'"), 1)
+
+    def test_limpeza_apaga_limites_fora_do_brasil_ja_gravados(self):
+        self.carga(FonteFalsa(self.base))
+        self.conn.execute("""INSERT INTO geometria_imovel (cod_imovel, uf, ibge, geom)
+            SELECT codigo, 'MA', 1, ST_Multi(ST_MakeEnvelope(x, y, x + 1, y + 1, 4674))
+            FROM (VALUES ('A', -44, -3), ('B', 44888087, 239074544)) AS v (codigo, x, y)""")
+        self.assertEqual(indice.remover_geometrias_invalidas(self.conn, UF), 1)
+        self.assertEqual([l[0] for l in self.conn.execute("SELECT cod_imovel FROM geometria_imovel")], ["A"])
+
+    def test_mapa_diz_tempo_na_fila_e_camadas_sem_dado_pessoal(self):
+        linha = {"cod_imovel": "A", "prioridade": 40, "condicao_grupo": "aguardando_analise", "data_criacao": date(2020, 1, 1),
+                 "perfis": ["sem_analise", "embargo_ibama", "car_duplicado", "car_cobre_outros"]}
+        p = radar.propriedades_mapa(linha, date(2026, 1, 2))
+        self.assertEqual(p, {"codigo": "A", "prioridade": 40, "condicao": "aguardando_analise", "tempo": 3, "camadas": ["car", "emb"]})
+        faixas = [radar.propriedades_mapa({**linha, "data_criacao": date(ano, 1, 1)}, date(2026, 1, 2))["tempo"] for ano in (2026, 2025, 2023, 2021, 2016)]
+        self.assertEqual(faixas, [0, 1, 2, 3, 4])
+        self.assertIsNone(radar.propriedades_mapa({**linha, "condicao_grupo": "em_analise"}, date(2026, 1, 2))["tempo"])
+
     def test_limite_gravado_e_filtro_por_area_do_mapa(self):
         self.carga(FonteFalsa(self.base))
         quadrado = lambda x, y: {"type": "Polygon", "coordinates": [[[x, y], [x + .01, y], [x + .01, y + .01], [x, y + .01], [x, y]]]}

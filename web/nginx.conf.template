@@ -71,14 +71,23 @@ server {
 
     # EMBED_ORIGINS lista os sites autorizados a incorporar o Radar.
     location = /embed/radar {
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.openstreetmap.org; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${EMBED_ORIGINS}" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.openstreetmap.org https://tiles.maps.eox.at; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${EMBED_ORIGINS}" always;
         include /etc/nginx/snippets/seguranca.conf;
         try_files /embed-radar.html =404;
     }
 
+    # Malhas municipais do IBGE; estado sem arquivo responde 404 e o mapa volta aos círculos.
+    location /malhas/ {
+        add_header Cache-Control "public, max-age=86400" always;
+        include /etc/nginx/snippets/seguranca.conf;
+        try_files $uri =404;
+    }
+
     location / {
+        # Sem isto o navegador pode seguir com o JS antigo depois de uma implantação.
+        add_header Cache-Control "no-cache" always;
         add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.openstreetmap.org; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.openstreetmap.org https://tiles.maps.eox.at; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
         include /etc/nginx/snippets/seguranca.conf;
         try_files $uri $uri/ /index.html;
     }

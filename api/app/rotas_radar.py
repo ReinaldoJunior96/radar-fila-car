@@ -24,6 +24,7 @@ def filtro_fila(
     uf: str = "MA",
     ibge: int | None = Query(None, ge=1),
     perfis: str | None = Query(None, description="Códigos separados por vírgula; o imóvel precisa ter todos."),
+    algum_perfil: str | None = Query(None, description="Códigos separados por vírgula; basta o imóvel ter um deles."),
     condicao: str | None = None,
     status: str | None = None,
     tipo: str | None = None,
@@ -47,6 +48,7 @@ def filtro_fila(
         raise InvalidFilter("Informe oeste, sul, leste e norte juntos.")
     return radar.FiltroFila(
         uf=uf, ibge=ibge, perfis=[item for item in (perfis or "").split(",") if item],
+        algum_perfil=[item for item in (algum_perfil or "").split(",") if item],
         condicao=condicao or None, status=status or None, tipo=tipo or None,
         prioridade_min=prioridade_min, anos_min=anos_min, area_min=area_min, area_max=area_max,
         grupo=grupo, com_sobreposicao=com_sobreposicao, analisado_desde=analisado_desde,
@@ -94,9 +96,10 @@ def resposta_arquivo(arquivo: exportador.Arquivo, registros: int) -> FileRespons
     )
 
 
-def gerar_arquivo(camadas: dict[str, list[dict[str, Any]]], codigo: str, nome_base: str, leiame: str) -> exportador.Arquivo:
+def gerar_arquivo(camadas: dict[str, list[dict[str, Any]]], codigo: str, nome_base: str, leiame: str,
+                 ligados: set[str] = frozenset(), resumo: str = "") -> exportador.Arquivo:
     try:
-        return exportador.exportar(camadas, formatos.formato(codigo), nome_base, leiame)
+        return exportador.exportar(camadas, formatos.formato(codigo), nome_base, leiame, ligados, resumo)
     except exportador.ExportacaoOcupada as exc:
         raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": "10"}) from exc
     except exportador.ExportacaoFalhou as exc:
@@ -109,6 +112,7 @@ def gerar_arquivo(camadas: dict[str, list[dict[str, Any]]], codigo: str, nome_ba
 def exportar(
     filtro: radar.FiltroFila = Depends(filtro_fila),
     formato: str = Query("csv", pattern=FORMATOS_EXPORTACAO, description="csv ou um formato geográfico (entregue em .zip)"),
+    ligados: str | None = Query(None, description="Perfis que já abrem visíveis no projeto do QGIS, separados por vírgula."),
 ) -> Response:
     if formato == "csv":
         corpo, total = radar.exportar(filtro)
@@ -121,6 +125,7 @@ def exportar(
                 "Cache-Control": "no-store",
             },
         )
+    marcados = {item for item in (ligados or "").split(",") if item} | set(filtro.perfis) | set(filtro.algum_perfil)
     features, previa = radar.camadas_recorte(filtro)
     if not features:
         raise InvalidFilter("Nenhum imóvel deste recorte tem limite no índice espacial ainda.")
@@ -130,7 +135,8 @@ def exportar(
         filtros={k: v for k, v in vars(filtro).items() if k != "ordem"},
         dados_ate=radar.dados_ate(filtro.uf), sem_limite=previa["total"] - previa["com_limite"],
     )
-    return resposta_arquivo(gerar_arquivo({"imoveis": features}, formato, nome, texto), len(features))
+    return resposta_arquivo(gerar_arquivo({"imoveis": features}, formato, nome, texto, marcados, radar.resumo_filtro(filtro)), len(features))
+
 
 
 @router.get("/radar/fila/export/previa", summary="Tamanho do recorte e quantos imóveis têm limite")

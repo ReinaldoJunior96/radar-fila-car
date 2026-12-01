@@ -54,7 +54,9 @@ Quando o imóvel tem embargo do IBAMA e também o indicador de área embargada d
 
 ## Exportação
 
-O recorte filtrado sai do índice local em Shapefile, GeoPackage, KML ou GeoJSON, dentro de um `.zip` com `LEIAME.txt` ([ADR 001](adr/001-exportacao-geografica.md)). Os limites são os do índice espacial, simplificados em cerca de 2 m: servem para triagem e mapas, não para medição oficial. O download das camadas de um imóvel usa a geometria original da Consulta Pública.
+O recorte filtrado sai do índice local em Shapefile, GeoPackage, KML ou GeoJSON, dentro de um `.zip` com `LEIAME.txt` ([ADR 001](adr/001-exportacao-geografica.md)). Os limites são os do índice espacial, simplificados em cerca de 2 m: servem para triagem e mapas, não para medição oficial. O download das camadas de um imóvel usa a geometria original da Consulta Pública. O limite de um imóvel leva os mesmos atributos do recorte: cadastro, tempo, prioridade, perfis e uma coluna por indício, com "sim" ou vazio. Vazio quer dizer não encontrado ou não verificado.
+
+O `.zip` também traz `abrir_no_qgis.qgs`, um projeto do QGIS que abre sem instalar nada: só os imóveis do filtro escolhido, uma camada por indício, com caixas de tempo na fila e de etapa.
 
 ## Leitura visual
 
@@ -62,3 +64,5 @@ O mapa e o selo da lista pintam a prioridade numa escala de um só matiz, do lar
 
 ## Índice espacial
 Os limites são simplificados com tolerância de 0,00002 grau, cerca de 2 metros, corrigidos com `ST_MakeValid` e guardados em SIRGAS 2000 (EPSG:4674) com índice GiST. Em Itapecuru Mirim, a soma das áreas dos limites ficou 0,06% acima da soma das áreas declaradas. O filtro por área do mapa usa `ST_Intersects` com o retângulo visível.
+
+Limites com coordenadas fora do Brasil não entram no índice espacial, nos mapas nem nos arquivos geográficos. São cadastros em que o SICAR publica metros (UTM) no lugar de graus; um só deles desenquadra o arquivo inteiro no QGIS. O cadastro continua nos indicadores e no CSV, e o LEIAME informa quantos ficaram de fora. Na varredura dos 217 municípios do Maranhão em 01/12/2026 havia um caso, em São Luís; em três municípios (IBGE 2103000, 2112209 e 2110005) a varredura viu só os 8 mil limites de maior prioridade.

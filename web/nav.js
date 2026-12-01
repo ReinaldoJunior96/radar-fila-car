@@ -12,6 +12,7 @@
       if (nome === area) aba.setAttribute("aria-current", "page");
       else aba.removeAttribute("aria-current");
     }
+    document.body.classList.toggle("area-radar", area === "radar");
     document.querySelector(".state-tag").hidden = area !== "consulta";
     window.scrollTo(0, 0);
     if (area === "radar") window.Radar?.visivel();

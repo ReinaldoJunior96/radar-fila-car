@@ -683,13 +683,16 @@ def condition_group(text: str | None) -> str:
     return next((group for prefix, group in rules if value.startswith(prefix)), "outro")
 
 
-def _coordinates_valid(geometry: dict[str, Any] | None) -> bool:
+BRASIL = (-74.5, -34.5, -28.0, 6.0)  # oeste, sul, leste e norte, com folga e as ilhas oceânicas
+
+
+def coordinates_valid(geometry: dict[str, Any] | None) -> bool:
     if not geometry:
         return True
 
     def walk(item: Any) -> bool:
         if item and isinstance(item[0], (int, float)):
-            return -180 <= item[0] <= 180 and -90 <= item[1] <= 90
+            return BRASIL[0] <= item[0] <= BRASIL[2] and BRASIL[1] <= item[1] <= BRASIL[3]
         return all(walk(child) for child in item)
 
     return walk(geometry.get("coordinates", []))
@@ -701,7 +704,7 @@ def normalize_property(feature: dict[str, Any]) -> dict[str, Any]:
     alerts = []
     if (p.get("area") or 0) > 100000:
         alerts.append("area_acima_100mil_ha")
-    if not _coordinates_valid(feature.get("geometry")):
+    if not coordinates_valid(feature.get("geometry")):
         alerts.append("coordenadas_invalidas")
     return {
         "cod_imovel": p.get("cod_imovel"),
@@ -918,7 +921,7 @@ def property_themes(code: str, geometry: dict[str, Any] | None, updated: str | N
             elif catalog.get(layer, {}).get("camada") == "apps":
                 keys.append("__app_total")
             payload.append({"k": keys, "g": json.dumps(feature["geometry"])})
-        if geometry and _coordinates_valid(geometry):
+        if geometry and coordinates_valid(geometry):
             payload.append({"k": ["__imovel"], "g": json.dumps(geometry)})
         areas = _areas(payload)
         rows = [

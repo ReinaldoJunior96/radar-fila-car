@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -77,6 +78,7 @@ class FiltroFila:
     area_min: float | None = None
     area_max: float | None = None
     grupo: int | None = None
+    algum_perfil: list[str] = field(default_factory=list)
     com_sobreposicao: bool = False
     analisado_desde: date | None = None
     alterado_desde: date | None = None
@@ -86,7 +88,7 @@ class FiltroFila:
 
     def validar(self) -> "FiltroFila":
         self.uf = sicar.check_uf(self.uf)
-        desconhecidos = [item for item in self.perfis if item not in classificacao.POR_CODIGO]
+        desconhecidos = [item for item in [*self.perfis, *self.algum_perfil] if item not in classificacao.POR_CODIGO]
         if desconhecidos:
             raise InvalidFilter(f"Perfil desconhecido: {desconhecidos[0]}.")
         if self.condicao and self.condicao not in CONDICOES:
@@ -121,9 +123,12 @@ class FiltroFila:
         if self.perfis:
             partes.append("perfis @> %s")
             valores.append(self.perfis)
+        if self.algum_perfil:
+            partes.append("perfis && %s")
+            valores.append(self.algum_perfil)
         if self.anos_min is not None:
             partes.append("data_criacao <= %s")
-            valores.append(hoje - timedelta(days=round(self.anos_min * 365.25)))
+            valores.append(hoje - timedelta(days=math.ceil(self.anos_min * 365.25)))
         if self.com_sobreposicao:
             partes.append("sobreposicoes <> '{}'")
         if self.analisado_desde:
@@ -254,6 +259,25 @@ def previa_exportacao(filtro: FiltroFila) -> dict[str, Any]:
     }
 
 
+def resumo_filtro(filtro: FiltroFila) -> str:
+    """O recorte em uma linha, para quem abrir o arquivo saber o que ele contém."""
+    rotulo = lambda codigo: classificacao.POR_CODIGO[codigo].rotulo
+    partes = [rotulo(p) for p in filtro.perfis]
+    if filtro.algum_perfil:
+        partes.append(" ou ".join(rotulo(p) for p in filtro.algum_perfil))
+    partes += [CONDICOES[filtro.condicao]] if filtro.condicao else []
+    partes += [f"Cadastro {SITUACOES[filtro.status].lower()}"] if filtro.status else []
+    partes += [TIPOS[filtro.tipo]] if filtro.tipo else []
+    for valor, texto in ((filtro.anos_min, "{:g} anos ou mais"), (filtro.prioridade_min, "Prioridade {:g} ou mais"),
+                         (filtro.area_min, "Área a partir de {:g} ha"), (filtro.area_max, "Área até {:g} ha"), (filtro.grupo, "Padrão {:g}")):
+        partes += [texto.format(valor)] if valor is not None else []
+    for valor, texto in ((filtro.analisado_desde, "Análise concluída"), (filtro.alterado_desde, "Mudou de etapa"), (filtro.atualizado_desde, "Atualizado no SICAR")):
+        partes += [f"{texto} desde {valor:%d/%m/%Y}"] if valor else []
+    partes += ["Com sobreposição"] if filtro.com_sobreposicao else []
+    partes += ["Área do mapa"] if filtro.bbox else []
+    return "; ".join(partes)
+
+
 def camadas_recorte(filtro: FiltroFila) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Feições do recorte com os atributos do índice, sem chamar o SICAR."""
     from .geo import esquema
@@ -268,14 +292,23 @@ def camadas_recorte(filtro: FiltroFila) -> tuple[list[dict[str, Any]], dict[str,
     hoje = date.today()
     with sicar.pool.connection() as conn:
         linhas = conn.execute(
-            f"""SELECT i.*, ST_AsGeoJSON(g.geom, 7)::json AS geometria
+            f"""SELECT i.*, ST_AsGeoJSON(g.geom, 7)::json AS geometria, p.rotulo AS padrao, h.analisado_em, h.mudou_em
                 FROM (SELECT * FROM indice_imovel WHERE {where}) AS i
                 JOIN geometria_imovel AS g USING (cod_imovel)
-                ORDER BY {ORDENS[filtro.ordem]}""",
-            valores,
+                LEFT JOIN indice_grupo AS p ON p.uf = i.uf AND p.grupo = i.grupo
+                LEFT JOIN (SELECT cod_imovel, max(dia) AS mudou_em,
+                                  max(dia) FILTER (WHERE evento = 'condicao' AND condicao_nova LIKE 'analisado%%') AS analisado_em
+                           FROM historico_imovel WHERE uf = %s AND evento IN ('condicao', 'situacao')
+                           GROUP BY cod_imovel) AS h ON h.cod_imovel = i.cod_imovel
+                ORDER BY {ORDENS[filtro.ordem].replace("cod_imovel", "i.cod_imovel")}""",
+            [*valores, filtro.uf],
         ).fetchall()
     features = [
-        {"type": "Feature", "geometry": linha.pop("geometria"), "properties": esquema.propriedades(_item(linha, hoje))}
+        {"type": "Feature", "geometry": linha.pop("geometria"), "properties": esquema.propriedades({
+            **_item(linha, hoje), "padrao": linha["padrao"],
+            "analisado_em": linha["analisado_em"] and linha["analisado_em"].isoformat(),
+            "mudou_em": linha["mudou_em"] and linha["mudou_em"].isoformat(),
+        })}
         for linha in linhas
     ]
     return features, previa
@@ -285,6 +318,13 @@ def dados_ate(uf: str) -> str | None:
     with sicar.pool.connection() as conn:
         linha = conn.execute("SELECT marca FROM sync_estado WHERE uf = %s", (uf,)).fetchone()
     return linha["marca"].isoformat() if linha and linha["marca"] else None
+
+
+def item_imovel(codigo: str) -> dict[str, Any] | None:
+    """Atributos do imóvel no índice, sem histórico nem cruzamentos."""
+    with sicar.pool.connection() as conn:
+        linha = conn.execute("SELECT * FROM indice_imovel WHERE cod_imovel = %s", (codigo,)).fetchone()
+    return _item(linha, date.today()) if linha else None
 
 
 def limite_imovel(codigo: str) -> dict[str, Any] | None:
@@ -754,6 +794,27 @@ def imovel(codigo: str) -> dict[str, Any] | None:
 LIMITE_MAPA = 8000
 
 
+# Perfis que o mapa desenha como camada. Vão como siglas para não pesar na resposta de 8 mil limites.
+# "Dentro de outro CAR" fica só no filtro: lotes de assentamento o marcam aos milhares e cobririam o mapa.
+CAMADAS_MAPA = {
+    "embargo_ibama": "emb", "sobre_quilombo": "qui", "car_cobre_outros": "car", "car_duplicado": "car",
+    "app_recompor": "app", "sobre_uc": "uc",
+}
+
+
+def propriedades_mapa(linha: dict[str, Any], hoje: date) -> dict[str, Any]:
+    """Só o que o mapa precisa para colorir: tempo na fila (0 a 4, nulo fora da fila) e camadas."""
+    faixa = None
+    if linha["condicao_grupo"] == "aguardando_analise" and linha["data_criacao"]:
+        anos = (hoje - linha["data_criacao"]).days / 365.25
+        faixa = sum(anos >= corte for corte in (1, 3, 5, 10))
+    camadas = {CAMADAS_MAPA[p] for p in linha["perfis"] if p in CAMADAS_MAPA}
+    return {
+        "codigo": linha["cod_imovel"], "prioridade": linha["prioridade"], "condicao": linha["condicao_grupo"],
+        "tempo": faixa, "camadas": sorted(camadas),
+    }
+
+
 def mapa(filtro: FiltroFila) -> dict[str, Any]:
     """Limites simplificados do recorte, lidos do índice espacial local."""
     filtro.validar()
@@ -762,19 +823,21 @@ def mapa(filtro: FiltroFila) -> dict[str, Any]:
     where, valores = filtro.where()
     with sicar.pool.connection() as conn:
         linhas = conn.execute(
-            f"""SELECT i.cod_imovel, i.prioridade, i.condicao_grupo, ST_AsGeoJSON(g.geom, 5)::json AS geometria
-                FROM (SELECT cod_imovel, prioridade, condicao_grupo FROM indice_imovel WHERE {where}) AS i
+            f"""SELECT i.cod_imovel, i.prioridade, i.condicao_grupo, i.data_criacao, i.perfis,
+                       ST_AsGeoJSON(g.geom, 5)::json AS geometria
+                FROM (SELECT cod_imovel, prioridade, condicao_grupo, data_criacao, perfis FROM indice_imovel WHERE {where}) AS i
                 JOIN geometria_imovel AS g USING (cod_imovel)
                 ORDER BY i.prioridade DESC, i.cod_imovel LIMIT %s""",
             [*valores, LIMITE_MAPA + 1],
         ).fetchall()
+    hoje = date.today()
     return {
         "type": "FeatureCollection",
         "features": [
             {
                 "type": "Feature",
                 "geometry": linha["geometria"],
-                "properties": {"codigo": linha["cod_imovel"], "prioridade": linha["prioridade"], "condicao": linha["condicao_grupo"]},
+                "properties": propriedades_mapa(linha, hoje),
             }
             for linha in linhas[:LIMITE_MAPA]
         ],

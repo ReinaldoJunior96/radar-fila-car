@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import projeto_qgis
 from .formatos import Formato
 
 SRID = 4674
@@ -73,7 +74,7 @@ def _ogr2ogr(*argumentos: str) -> None:
         raise ExportacaoFalhou("O GDAL (ogr2ogr) não está instalado neste servidor.") from exc
 
 
-def exportar(camadas: dict[str, list[dict[str, Any]]], formato: Formato, nome_base: str, leiame: str) -> Arquivo:
+def exportar(camadas: dict[str, list[dict[str, Any]]], formato: Formato, nome_base: str, leiame: str, ligados: set[str] = frozenset(), resumo: str = "") -> Arquivo:
     """Gera um .zip com os dados no formato pedido e o LEIAME.txt."""
     camadas = {nome_camada(nome): itens for nome, itens in camadas.items() if itens}
     if not camadas:
@@ -94,6 +95,9 @@ def exportar(camadas: dict[str, list[dict[str, Any]]], formato: Formato, nome_ba
         if formato.driver is not None:
             _converter(geojsons, formato, fontes, saida, nome_base)
         (saida / "LEIAME.txt").write_text(leiame, encoding="utf-8")
+        if formato.codigo in projeto_qgis.FORMATOS_COM_PROJETO:
+            titulo = leiame.split("\n", 1)[0]
+            (saida / projeto_qgis.NOME).write_text(projeto_qgis.gerar(camadas, formato, nome_base, titulo, ligados, resumo), encoding="utf-8")
         destino = pasta / f"{nome_base}_{formato.codigo}.zip"
         with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as pacote:
             for arquivo in sorted(saida.iterdir()):

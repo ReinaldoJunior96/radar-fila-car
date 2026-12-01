@@ -3,11 +3,12 @@ import json
 import shutil
 import subprocess
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 
 from app import radar
-from app.geo import coordenadas, esquema, exportador, formatos
+from app.geo import coordenadas, esquema, exportador, formatos, projeto_qgis
 
 QUADRADO = {"type": "Polygon", "coordinates": [[[-44.3, -3.5], [-44.2, -3.5], [-44.2, -3.4], [-44.3, -3.4], [-44.3, -3.5]]]}
 
@@ -29,15 +30,54 @@ class Formatos(unittest.TestCase):
             formatos.formato("dwg")
 
     def test_campos_cabem_no_shapefile_e_nao_repetem(self):
-        nomes = [campo.nome for campo in esquema.CAMPOS_IMOVEL]
-        self.assertTrue(all(len(nome) <= 10 for nome in nomes))
-        self.assertEqual(len(nomes), len(set(nomes)))
+        for campos in (esquema.CAMPOS_IMOVEL, esquema.CAMPOS_CONSULTA):
+            nomes = [campo.nome for campo in campos]
+            self.assertTrue(all(len(nome) <= 10 for nome in nomes))
+            self.assertEqual(len(nomes), len(set(nomes)))
 
     def test_propriedades_vem_do_item_do_radar(self):
         props = esquema.propriedades(item_radar())
         self.assertEqual(props["cod_car"], "MA-2105401-ABC")
         self.assertEqual(props["perfis"], "sem_analise,fila_5_anos")
         self.assertEqual(props["criado_em"], "2015-01-01")
+
+    def test_anos_na_fila_nao_arredonda_para_cima(self):
+        hoje = date.today()
+        self.assertEqual(esquema._anos((hoje - timedelta(days=1826)).isoformat()), 4.99)
+        self.assertGreaterEqual(esquema._anos((hoje - timedelta(days=1827)).isoformat()), 5)
+
+    def test_indicio_vira_coluna_e_ausencia_fica_vazia(self):
+        item = item_radar()
+        item["perfis"] = radar.classificacao.motivos(["sem_analise", "sobre_embargo", "app_recompor"])
+        props = esquema.propriedades(item)
+        self.assertEqual((props["area_embar"], props["app_recomp"], props["emb_ibama"]), ("sim", "sim", None))
+
+    def test_leiame_do_imovel_traz_ficha_e_como_abrir(self):
+        texto = esquema.leiame("Imóvel", {"limite_imovel": 1}, imovel=esquema.ficha(item_radar()))
+        self.assertIn("Prioridade sugerida: 35", texto)
+        self.assertIn("Na fila há 5 anos ou mais", texto)
+        self.assertIn("Adicionar Camada Vetorial", texto)
+
+    def test_projeto_do_qgis_traz_filtros_e_liga_o_que_estava_marcado(self):
+        item = item_radar()
+        item["perfis"] = radar.classificacao.motivos(["sem_analise", "sobre_quilombo", "app_recompor"])
+        feicao = {"type": "Feature", "geometry": QUADRADO, "properties": esquema.propriedades(item)}
+        for codigo, fonte in (("shp", "./imoveis.shp"), ("gpkg", "./base.gpkg|layername=imoveis"), ("geojson", "./imoveis.geojson")):
+            xml = projeto_qgis.gerar({"imoveis": [feicao]}, formatos.formato(codigo), "base", "Título & teste", {"sobre_quilombo"}, "Quilombola")
+            camadas = {c.get("name"): c for c in ET.fromstring(xml).iter("layer-tree-layer")}
+            self.assertEqual(camadas["Território quilombola"].get("source"), f"{fonte}|subset=\"quilombo\" = 'sim'")
+            self.assertEqual(camadas["Território quilombola"].get("checked"), "Qt::Checked")
+            self.assertEqual(camadas["APP a recompor"].get("checked"), "Qt::Unchecked")
+            self.assertNotIn("Terra indígena", camadas)
+            grupos = [g.get("name") for g in ET.fromstring(xml).iter("layer-tree-group")]
+            self.assertIn("Filtro da plataforma: Quilombola", grupos)
+            self.assertEqual(camadas["Tempo na fila"].get("checked"), "Qt::Unchecked")
+            self.assertEqual(ET.fromstring(xml).findtext("properties/SpatialRefSys/ProjectionsEnabled"), "1")
+
+    def test_camadas_do_projeto_trazem_o_sistema_de_coordenadas_completo(self):
+        feicao = {"type": "Feature", "geometry": QUADRADO, "properties": esquema.propriedades(item_radar())}
+        raiz = ET.fromstring(projeto_qgis.gerar({"imoveis": [feicao]}, formatos.formato("shp"), "base", "t"))
+        self.assertTrue(all(ref.findtext("wkt") and ref.findtext("authid") for ref in raiz.iter("spatialrefsys")))
 
     def test_leiame_traz_aviso_filtros_e_faltantes(self):
         texto = esquema.leiame("Teste", {"imoveis": 3}, filtros={"ibge": 2105401, "perfis": []}, sem_limite=2)

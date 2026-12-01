@@ -488,9 +488,11 @@ def geometrias_pendentes(conn: Conexao, uf: str) -> bool:
 def finalizar(conn: Conexao, uf: str) -> dict[str, Any]:
     from . import agrupamento  # carregado só na rotina, pois o modelo é pesado
 
+    removidas = indice.remover_geometrias_invalidas(conn, uf)
     sobreposicoes = indice.calcular_sobreposicoes_car(conn, uf)
     ibama = indice.calcular_ibama(conn, uf)
     resultado: dict[str, Any] = indice.recalcular_uf(conn, uf)
+    resultado["limites_fora_do_brasil"] = removidas
     resultado["sobreposicoes_car"] = sobreposicoes
     resultado["ibama"] = ibama
     conn.commit()

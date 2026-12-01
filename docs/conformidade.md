@@ -7,7 +7,7 @@ Público: equipes técnicas, jurídicas e de segurança do MGI e do SFB.
 O sistema usa somente dados públicos do CAR publicados pelo SICAR e pela Consulta Pública.
 
 - O índice guarda código do imóvel, município, situação, condição, área, módulos fiscais, datas, indicadores ambientais e limites simplificados. Não guarda nome, CPF, CNPJ ou contato de proprietários.
-- A aplicação não tem cadastro de usuários, não usa cookies de rastreamento e não envia dados a terceiros. O mapa carrega imagens do OpenStreetMap.
+- A aplicação não tem cadastro de usuários, não usa cookies de rastreamento e não envia dados a terceiros. O mapa carrega imagens do OpenStreetMap e, no modo satélite, da EOX; como em qualquer mapa na web, esses servidores veem o IP e a área aberta. "Minha posição" só centraliza o mapa no aparelho e depende da permissão do navegador: a posição não vai para a API.
 - Bases do IBAMA (embargos e autos de infração): nome, CPF, CNPJ e textos livres são descartados na leitura e nunca chegam ao banco. Testes garantem isso ([ADR 003](adr/003-minimizacao-dados-pessoais.md)). Um auto dentro do limite marca o local da autuação, não identifica o autuado.
 - A lista de códigos enviada para a verificação de crédito não é gravada. Códigos de fora do índice usam o mesmo cache da Consulta, que guarda só dados públicos do imóvel.
 - O Nginx registra o acesso no log padrão do contêiner, com IP, para os limites de uso. Em produção, a retenção deve seguir a política do órgão que hospedar o sistema.

@@ -1,5 +1,7 @@
 # 004. Cores por função e mapa interativo no Radar
 
+> Substituída pela [ADR 005](005-mapa-em-tela-cheia.md).
+
 **Situação:** aceita, 23/11/2026
 
 ## Contexto

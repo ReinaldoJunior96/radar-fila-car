@@ -24,7 +24,7 @@ No Maranhão, em 18/11/2026:
 
 | Área | O que entrega |
 |---|---|
-| **Radar** | Etapas da análise, tempo desde a criação, linha do tempo, mapa com os limites dos imóveis coloridos pela prioridade (zoom pelo scroll e tela cheia), busca por coordenada e clique no mapa, filtro pela área do mapa, ranking de municípios, lista priorizada e download em CSV, Shapefile, GeoPackage, KML e GeoJSON |
+| **Radar** | Etapas da análise, tempo desde a criação, linha do tempo, mapa em tela cheia com fundo branco ou satélite, limites coloridos pelo tempo na fila ou pela prioridade, camadas de indícios, busca por código do CAR, município ou coordenada, clique no mapa, filtro pela área do mapa, ranking de municípios, lista priorizada e download em CSV, Shapefile, GeoPackage, KML e GeoJSON |
 | **Crédito** | Verificação de até 1.000 códigos CAR com pontos de atenção por nível e CSV |
 | **Perfis** | 25 perfis com regra, fonte e peso públicos, incluindo sobreposição entre CARs e fiscalização do IBAMA, além de prioridade sugerida de 0 a 100 |
 | **Padrões** | Agrupamento K-Means exploratório, com qualidade e estabilidade informadas |
@@ -127,7 +127,7 @@ docker compose --profile sync up -d sync
 | `GET /api/radar/fila/export/previa` | Tamanho do recorte e quantos imóveis têm limite |
 | `GET /api/radar/ponto?coordenada=` | Imóveis que contêm um ponto (decimal, graus-minutos-segundos ou UTM com `leste`, `norte`, `fuso`) |
 | `GET /api/radar/imovel/{codigo}/limite` | Limite do imóvel no índice, em GeoJSON |
-| `GET /api/imoveis/{codigo}/download?formato=` | Limite e camadas ambientais do imóvel (APP, Reserva Legal, servidão e demais) |
+| `GET /api/imoveis/{codigo}/download?formato=&camadas=` | Limite e camadas ambientais do imóvel (APP, Reserva Legal, servidão e demais); `camadas=limite` baixa só o limite |
 | `GET /api/radar/municipios` | Indicadores por município |
 | `GET /api/radar/movimentos` | Linha do tempo por etapa e mudanças registradas por dia |
 | `GET /api/radar/imovel/{codigo}` | Histórico de um imóvel no índice |

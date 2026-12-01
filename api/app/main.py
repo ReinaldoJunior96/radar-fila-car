@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import indice, rotas_radar, sicar
+from . import indice, radar, rotas_radar, sicar
 from .geo import esquema as geo_esquema, formatos as geo_formatos
 from .sicar import ALERT_LABELS, CONDITION_GROUPS, THEME_LABELS, InvalidFilter, SearchFilters, UpstreamError
 
@@ -387,9 +387,27 @@ def search_properties(
     }
 
 
+def exportacao_consulta(
+    features: list[dict[str, Any]], sem_limite: int, formato: str, nome: str, filters: SearchFilters
+) -> rotas_radar.exportador.Arquivo:
+    campos = geo_esquema.CAMPOS_CONSULTA
+    itens = [
+        {"type": "Feature", "geometry": f["geometry"],
+         "properties": geo_esquema.propriedades_consulta(f["properties"])}
+        for f in features
+    ]
+    texto = geo_esquema.leiame(
+        "Imóveis da consulta ao CAR", {"imoveis": len(itens)},
+        filtros={"UF": filters.uf, "Município": filters.municipality},
+        fonte=SOURCE, sem_limite=sem_limite, motivo_sem_limite=geo_esquema.SEM_LIMITE_VALIDO, campos=campos,
+        avisos=(LEGAL_NOTICE, "Geometria como publicada pelo SICAR, sem simplificação."),
+    )
+    return rotas_radar.gerar_arquivo({"imoveis": itens}, formato, nome, texto)
+
+
 @app.get("/api/search/export")
 def export_search(
-    format: str = Query(pattern="^(csv|geojson)$"),
+    format: str = Query(pattern="^(csv|" + "|".join(geo_formatos.FORMATOS) + ")$"),
     uf: str = Query(default="MA", min_length=2, max_length=2),
     municipality: str | None = Query(default=None, max_length=100),
     status: str | None = None,
@@ -403,7 +421,7 @@ def export_search(
     east: float | None = Query(default=None, ge=-180, le=180),
     north: float | None = Query(default=None, ge=-90, le=90),
 ) -> Response:
-    """Exporta todos os registros filtrados, até 10.000, em CSV ou GeoJSON."""
+    """Exporta todos os registros filtrados, até 10.000, em CSV, GeoJSON, Shapefile, KML ou GeoPackage."""
     filters = build_filters(
         uf, municipality or None, status, condition, updated_since, app_to_restore,
         area_min, area_max, west, south, east, north,
@@ -415,11 +433,19 @@ def export_search(
             status_code=413,
             detail="A consulta tem mais de 10.000 imóveis. Refine os filtros ou desenhe um retângulo menor.",
         )
-    features, _ = sicar.export(filters, format == "geojson", total)
+    features, _ = sicar.export(filters, format != "csv", total)
     stem = sicar.plain(filters.municipality or filters.uf)
     safe_name = re.sub(r"[^a-z0-9]+", "-", stem).strip("-") or "recorte"
     prefix = f"car-{filters.uf.lower()}-{safe_name}"
+    if format != "csv":
+        # Coordenadas fora do Brasil (metros no lugar de graus) desenquadram o arquivo inteiro no QGIS.
+        validos = [f for f in features if f.get("geometry") and sicar.coordinates_valid(f["geometry"])]
+    if format in ("shp", "kml", "gpkg"):
+        return rotas_radar.resposta_arquivo(
+            exportacao_consulta(validos, len(features) - len(validos), format, prefix, filters), len(validos)
+        )
     if format == "geojson":
+        features = validos
         body = json.dumps(
             {"type": "FeatureCollection", "features": features},
             ensure_ascii=False,
@@ -520,37 +546,86 @@ def property_summary(car_code: str) -> dict[str, Any]:
 def property_download(
     car_code: str,
     formato: str = Query("gpkg", pattern="^(" + "|".join(geo_formatos.FORMATOS) + ")$"),
+    camadas: str = Query("todas", pattern="^(todas|limite)$"),
 ) -> FileResponse:
-    """Limite e camadas ambientais do imóvel (APP, Reserva Legal, servidão e demais) num arquivo só."""
-    from .rotas_radar import gerar_arquivo, resposta_arquivo
-
-    dados = lookup(car_code)
-    camadas: dict[str, list[dict[str, Any]]] = {"limite_imovel": [
-        {"type": "Feature", "geometry": item.get("geometry"),
-         "properties": {"cod_car": dados["codigo_car"], "camada": "limite_imovel"}}
-        for item in dados["imoveis"] if item.get("geometry")
-    ]}
+    """Limite e camadas ambientais (APP, Reserva Legal, servidão e demais) num arquivo só, ou apenas o limite."""
+    code = check_code(car_code)
+    nome = re.sub(r"[^A-Za-z0-9-]", "", code)[:64]
+    if camadas == "limite":
+        return baixar_limite(code, formato, nome)
+    dados = lookup(code)
+    item = radar.item_imovel(code)
+    conjunto: dict[str, list[dict[str, Any]]] = {"limite_imovel": feicoes_limite(code, dados["imoveis"], item)}
     for tema, itens in dados["temas"].items():
-        camadas[tema] = [
+        conjunto[tema] = [
             {"type": "Feature", "geometry": item["geometry"], "properties": {
-                "cod_car": dados["codigo_car"], "tema": THEME_LABELS.get(tema, tema),
+                "cod_car": code, "tema": THEME_LABELS.get(tema, tema),
                 "camada": str(item.get("id") or "").split(".")[0] or item["properties"].get("camada"),
                 "area_ha": item["properties"].get("nu_area_imovel") or item["properties"].get("area_ha"),
             }}
-            for item in itens if item.get("geometry")
+            for item in itens if item.get("geometry") and sicar.coordinates_valid(item["geometry"])
         ]
-    camadas = {nome: itens for nome, itens in camadas.items() if itens}
+    conjunto = {tema: itens for tema, itens in conjunto.items() if itens}
     texto = geo_esquema.leiame(
-        f"Imóvel {dados['codigo_car']}: limite e camadas ambientais",
-        {nome: len(itens) for nome, itens in camadas.items()},
+        f"Imóvel {code}: limite e camadas ambientais",
+        {tema: len(itens) for tema, itens in conjunto.items()},
         fonte="WFS público do SICAR (limite) e da Consulta Pública do CAR (camadas), consultados sob demanda com cache",
-        campos=(), avisos=(
+        **leiame_imovel(item), avisos=(
+            *avisos_atributos(item),
             "Geometria como publicada pela Consulta Pública, sem simplificação. Não substitui o demonstrativo oficial do CAR.",
             "Camadas declaradas pelo cadastrante ou geradas pelo SICAR; a análise do órgão ambiental pode alterá-las.",
         ),
     )
-    nome = re.sub(r"[^A-Za-z0-9-]", "", dados["codigo_car"])[:64]
-    return resposta_arquivo(gerar_arquivo(camadas, formato, nome, texto), sum(map(len, camadas.values())))
+    arquivo = rotas_radar.gerar_arquivo(conjunto, formato, nome, texto)
+    return rotas_radar.resposta_arquivo(arquivo, sum(map(len, conjunto.values())))
+
+
+def leiame_imovel(item: dict[str, Any] | None) -> dict[str, Any]:
+    if not item:
+        return {"campos": geo_esquema.CAMPOS_CONSULTA}
+    return {"campos": geo_esquema.CAMPOS_IMOVEL, "imovel": geo_esquema.ficha(item), "dados_ate": radar.dados_ate(item["uf"])}
+
+
+def avisos_atributos(item: dict[str, Any] | None) -> tuple[str, ...]:
+    if not item:
+        return ("Imóvel fora do índice do Radar: sem prioridade, perfis e indícios.",)
+    return ("Os atributos da camada do limite vêm do índice do Radar, na data indicada acima.", geo_esquema.AVISO_USO)
+
+
+def feicoes_limite(code: str, features: list[dict[str, Any]], item: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    com_geometria = [feature for feature in features if feature.get("geometry")]
+    if com_geometria and not any(sicar.coordinates_valid(feature["geometry"]) for feature in com_geometria):
+        raise HTTPException(
+            status_code=422,
+            detail="O SICAR publica este limite com coordenadas fora do Brasil, então ele não pode ser desenhado nem baixado.",
+        )
+    return [
+        {"type": "Feature", "geometry": feature["geometry"], "properties": geo_esquema.propriedades(item) if item
+            else {**geo_esquema.propriedades_consulta(feature.get("properties") or {}), "cod_car": code}}
+        for feature in com_geometria
+    ]
+
+
+def baixar_limite(code: str, formato: str, nome: str) -> FileResponse:
+    """Só o limite. Com o SICAR fora do ar, usa o limite simplificado do índice local e avisa no LEIAME."""
+    fonte, avisos = "WFS público do SICAR, consultado sob demanda com cache", (
+        "Geometria como publicada pelo SICAR, sem simplificação. Não substitui o demonstrativo oficial do CAR.",
+    )
+    try:
+        feature = load_property(code)
+    except UpstreamError:
+        feature = radar.limite_imovel(code)
+        if not feature:
+            raise
+        fonte, avisos = geo_esquema.FONTE, (geo_esquema.AVISO_PRECISAO,)
+    item = radar.item_imovel(code)
+    feicoes = feicoes_limite(code, [feature], item)
+    texto = geo_esquema.leiame(
+        f"Imóvel {code}: limite", {"limite_imovel": len(feicoes)}, fonte=fonte,
+        **leiame_imovel(item), avisos=(*avisos_atributos(item), *avisos),
+    )
+    arquivo = rotas_radar.gerar_arquivo({"limite_imovel": feicoes}, formato, f"{nome}_limite", texto)
+    return rotas_radar.resposta_arquivo(arquivo, len(feicoes))
 
 
 @app.get("/api/lookup/{car_code}")

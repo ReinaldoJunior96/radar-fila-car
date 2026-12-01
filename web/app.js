@@ -92,8 +92,7 @@ const elements = {
   pageSummary: document.querySelector("#page-summary"),
   previous: document.querySelector("#previous-page"),
   next: document.querySelector("#next-page"),
-  exportCsv: document.querySelector("#export-csv"),
-  exportGeojson: document.querySelector("#export-geojson"),
+  exportButtons: ["csv", "shp", "kml", "gpkg", "geojson"].map((format) => [format, document.querySelector(`#export-${format}`)]),
   metricRecords: document.querySelector("#metric-records"),
   metricReturned: document.querySelector("#metric-returned"),
   metricExport: document.querySelector("#metric-export"),
@@ -147,8 +146,7 @@ function setLoading(loading) {
 
 function updateExportButtons() {
   const disabled = state.loading || state.exporting || state.filtersDirty || state.total === 0;
-  elements.exportCsv.disabled = disabled;
-  elements.exportGeojson.disabled = disabled;
+  for (const [, button] of elements.exportButtons) button.disabled = disabled;
 }
 
 function updatePaginationButtons() {
@@ -300,6 +298,7 @@ function renderPropertyDetails(data) {
     detailField("Última atualização", formatIsoDate(data.data_atualizacao)),
   );
   appendDetailSection("Cadastro", fields);
+  appendDownload(data.codigo_car);
 
   if (data.alertas?.length) {
     const alerts = document.createElement("ul");
@@ -355,9 +354,48 @@ function renderPropertyDetails(data) {
   elements.propertyDialogContent.append(link);
 }
 
+function appendDownload(code) {
+  const box = document.createElement("div");
+  box.className = "detail-download";
+  const title = document.createElement("strong");
+  title.textContent = "Baixar este imóvel";
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", "Formato do arquivo");
+  for (const [value, label] of [["shp", "Shapefile"], ["kml", "KML"], ["gpkg", "GeoPackage"], ["geojson", "GeoJSON"]]) {
+    select.append(new Option(label, value));
+  }
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  const buttons = [["limite", "Só o limite"], ["todas", "Limite, RL, APP e demais camadas"]].map(([layers, label]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary-button";
+    button.textContent = label;
+    button.addEventListener("click", async () => {
+      for (const item of buttons) item.disabled = true;
+      status.textContent = "Gerando o arquivo…";
+      try {
+        const response = await fetch(`/api/imoveis/${encodeURIComponent(code)}/download?formato=${select.value}&camadas=${layers}`);
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || "Não foi possível gerar o arquivo.");
+        const name = /filename="?([^";]+)"?/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? "imovel.zip";
+        saveBlob(await response.blob(), name);
+        status.textContent = `Baixado: ${name}`;
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        for (const item of buttons) item.disabled = false;
+      }
+    });
+    return button;
+  });
+  box.append(title, select, ...buttons, status);
+  elements.propertyDialogContent.append(box);
+}
+
+// Parte do SICAR publica metros no lugar de graus; fora do Brasil o mapa não enquadra.
 function isValidMapBounds(bounds) {
-  return bounds.isValid() && bounds.getSouth() >= -90 && bounds.getNorth() <= 90
-    && bounds.getWest() >= -180 && bounds.getEast() <= 180;
+  return bounds.isValid() && bounds.getSouth() >= -34.5 && bounds.getNorth() <= 6
+    && bounds.getWest() >= -74.5 && bounds.getEast() <= -28;
 }
 
 function highlightProperty(features) {
@@ -840,7 +878,7 @@ async function exportResults(format) {
     const blob = await response.blob();
     const bytes = blob.size;
     const disposition = response.headers.get("content-disposition") ?? "";
-    const filename = disposition.match(/filename="([^"]+)"/)?.[1] ?? `car-recorte.${format}`;
+    const filename = disposition.match(/filename="([^"]+)"/)?.[1] ?? `car-recorte.${format === "csv" || format === "geojson" ? format : "zip"}`;
     saveBlob(blob, filename);
     state.lastExport = { format, bytes };
     renderMetrics();
@@ -882,7 +920,7 @@ elements.updatedSince.addEventListener("input", markFiltersDirty);
 elements.appRestore.addEventListener("change", markFiltersDirty);
 elements.codeForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const code = elements.carCode.value.trim().toUpperCase();
+  const code = elements.carCode.value.trim().toUpperCase().replace(/[.\s]/g, "");
   if (!CAR_CODE_PATTERN.test(code)) {
     showNotice("Confira o código CAR. Exemplo: MA-2100055-74B0F111A29D4ECF9086AAED23B43274.", "error");
     return;
@@ -954,8 +992,7 @@ elements.clearArea.addEventListener("click", () => {
 });
 elements.previous.addEventListener("click", () => runSearch(Math.max(1, state.page - 1)));
 elements.next.addEventListener("click", () => runSearch(Math.min(state.pages, state.page + 1)));
-elements.exportCsv.addEventListener("click", () => exportResults("csv"));
-elements.exportGeojson.addEventListener("click", () => exportResults("geojson"));
+for (const [format, button] of elements.exportButtons) button.addEventListener("click", () => exportResults(format));
 elements.propertyDialogClose.addEventListener("click", () => elements.propertyDialog.close());
 elements.propertyDialog.addEventListener("click", (event) => {
   if (event.target === elements.propertyDialog) elements.propertyDialog.close();
