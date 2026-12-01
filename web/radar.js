@@ -523,6 +523,7 @@
     }).setView([-5, -45], 6);
     s.mapa.attributionControl.setPrefix(false);
     s.camada = L.layerGroup().addTo(s.mapa);
+    s.mapa.on("zoomend", () => s.reestilizar?.());
     s.mapa.on("click", (e) => {
       if (noEstado() && s.mapa.getZoom() < 10) return;
       identificar(new URLSearchParams({ coordenada: `${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)}` }), false);
@@ -663,6 +664,7 @@
     if (!s.mapa || !s.recorte) return null;
     s.camada.clearLayers();
     const usaMunicipios = noEstado() || s.circulos;
+    s.reestilizar = null;
     if (!usaMunicipios && !s.dadosMapa) return null;
     const limites = usaMunicipios ? desenharMunicipios() : desenharLimites();
     nota(s.circulos && s.foco ? "" : s.circulos ? "Os limites deste recorte ainda não estão no índice espacial; mostrando os municípios."
@@ -696,6 +698,15 @@
     return lista.length && !s.ibge ? L.latLngBounds(lista.map((m) => [m.lat, m.lon])) : null;
   }
 
+  /* Maior lado do limite, em graus; calculado uma vez por imóvel. */
+  function tamanho(f) {
+    if (f.lado === undefined) {
+      const b = L.geoJSON(f).getBounds();
+      f.lado = b.isValid() ? Math.max(b.getEast() - b.getWest(), b.getNorth() - b.getSouth()) : 0;
+    }
+    return f.lado;
+  }
+
   function desenharLimites() {
     const sat = escuroNoMapa();
     const ligados = indicios();
@@ -704,16 +715,25 @@
     const contorno = esmaecerEntorno();
     // Com filtro, o que está na tela é o resultado: traço forte. Em recortes grandes ele afinaria demais os vizinhos.
     const forte = filtrado() && s.dadosMapa.features.length <= 1500;
-    const base = L.geoJSON(s.dadosMapa, { style: (f) => {
+    // Lote de poucos pixels: a borda branca cobriria o preenchimento e ele sumiria no fundo. A borda vira a própria cor.
+    const pixels = (f) => (tamanho(f) * 256 * 2 ** s.mapa.getZoom()) / 360;
+    const estilo = (f) => {
       const p = f.properties;
       if (colorir) {
         const cor = s.cor === "prioridade" ? PRIORIDADES[faixa(p.prioridade)][2] : p.tempo === null || p.tempo === undefined ? FORA_NO_LIMITE : RAMPA[p.tempo];
+        const px = pixels(f);
+        if (px < 14) return { color: forte && px >= 6 ? "#14231e" : cor, weight: px < 6 ? 3 : 1.4, opacity: 1, fillColor: cor, fillOpacity: 0.95 };
         return { color: forte ? "#14231e" : "#fff", weight: forte ? 1.6 : 0.5, opacity: 1, fillColor: cor, fillOpacity: 0.9 };
       }
       // Preenchimento invisível mantém o clique e a dica dentro do limite.
-      return sat ? { color: "#ffe9a8", weight: forte ? 2.4 : 0.8, opacity: ligados.length && !forte ? 0.5 : 1, fillColor: "#ffe9a8", fillOpacity: forte ? 0.3 : 0.01 }
-        : { color: "#4f5f56", weight: 0.9, opacity: 0.85, fillColor: "#b9c4bc", fillOpacity: 0.5 };
-    } });
+      const minimo = pixels(f) < 6 ? 1.5 : 0;
+      return sat ? { color: "#ffe9a8", weight: Math.max(minimo, forte ? 2.4 : 0.8), opacity: ligados.length && !forte ? 0.5 : 1, fillColor: "#ffe9a8", fillOpacity: forte ? 0.3 : 0.01 }
+        : { color: "#4f5f56", weight: Math.max(minimo, 0.9), opacity: 0.85, fillColor: "#b9c4bc", fillOpacity: 0.5 };
+    };
+    // Grandes por baixo: um imóvel que cobre outros não esconde os lotes dentro dele.
+    s.dadosMapa.features.sort((a, b) => tamanho(b) - tamanho(a));
+    const base = L.geoJSON(s.dadosMapa, { style: estilo });
+    s.reestilizar = () => { if (s.mapa.hasLayer(base)) base.setStyle(estilo); };
     if (forte && s.todos) L.geoJSON(s.dadosMapa, { interactive: false, style: { color: sat ? "#10150e" : "#fff", weight: 5, opacity: 0.9, fill: false } }).addTo(s.camada);
     if (s.todos) interativo(base, dica).addTo(s.camada);
 
