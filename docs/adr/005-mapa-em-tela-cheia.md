@@ -33,4 +33,4 @@ Cinco matizes reprovaram na distância entre pares. Por isso APP a recompor e un
 - "Dentro de outro CAR" não entra na camada de sobreposição: em Itapecuru Mirim são 3.644 imóveis, quase todos lotes em área maior. Continua disponível nos filtros.
 - O satélite depende de um serviço externo sem garantia de disponibilidade e licenciado para uso não comercial, com atribuição visível. O enquadramento de um uso oficial por órgão de governo não foi confirmado com a EOX; trocar o serviço é trocar a constante `FUNDOS` em `radar.js` e o `img-src` no Nginx.
 - A CSP libera imagens de `tiles.maps.eox.at`, e o cabeçalho `Permissions-Policy` libera a geolocalização para o próprio site. O botão "Minha posição" só centraliza o mapa: a posição não é enviada à API.
-- Municípios acima de 8.000 limites mostram os de maior prioridade, com aviso no mapa.
+- O mapa municipal abre até 12.000 limites. Recortes por área exibem até 8.000. Quando o recorte ultrapassa o teto, o mapa prioriza os imóveis com maior pontuação e indica como refinar a consulta.

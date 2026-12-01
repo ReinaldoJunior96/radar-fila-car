@@ -148,7 +148,8 @@ class FiltroFila:
             valores.append(self.atualizado_desde)
         if self.bbox:
             partes.append(
-                """EXISTS (SELECT 1 FROM geometria_imovel AS g WHERE g.cod_imovel = indice_imovel.cod_imovel
+                f"""EXISTS (SELECT 1 FROM geometria_imovel AS g WHERE g.cod_imovel = indice_imovel.cod_imovel
+                   AND ({indice.LIMITE_NO_BRASIL})
                    AND ST_Intersects(g.geom, ST_MakeEnvelope(%s, %s, %s, %s, 4674)))"""
             )
             valores.extend(self.bbox)
@@ -250,7 +251,8 @@ def previa_exportacao(filtro: FiltroFila) -> dict[str, Any]:
         linha = conn.execute(
             f"""SELECT count(*) AS total, count(g.cod_imovel) AS com_limite
                 FROM (SELECT cod_imovel FROM indice_imovel WHERE {where}) AS i
-                LEFT JOIN geometria_imovel AS g USING (cod_imovel)""",
+                LEFT JOIN geometria_imovel AS g ON g.cod_imovel = i.cod_imovel
+                    AND ({indice.LIMITE_NO_BRASIL})""",
             valores,
         ).fetchone()
     return {
@@ -300,6 +302,7 @@ def camadas_recorte(filtro: FiltroFila) -> tuple[list[dict[str, Any]], dict[str,
                                   max(dia) FILTER (WHERE evento = 'condicao' AND condicao_nova LIKE 'analisado%%') AS analisado_em
                            FROM historico_imovel WHERE uf = %s AND evento IN ('condicao', 'situacao')
                            GROUP BY cod_imovel) AS h ON h.cod_imovel = i.cod_imovel
+                WHERE {indice.LIMITE_NO_BRASIL}
                 ORDER BY {ORDENS[filtro.ordem].replace("cod_imovel", "i.cod_imovel")}""",
             [*valores, filtro.uf],
         ).fetchall()
@@ -330,8 +333,9 @@ def item_imovel(codigo: str) -> dict[str, Any] | None:
 def limite_imovel(codigo: str) -> dict[str, Any] | None:
     with sicar.pool.connection() as conn:
         linha = conn.execute(
-            """SELECT i.cod_imovel, i.prioridade, i.municipio, ST_AsGeoJSON(g.geom, 6)::json AS geometria
-               FROM geometria_imovel AS g JOIN indice_imovel AS i USING (cod_imovel) WHERE g.cod_imovel = %s""",
+            f"""SELECT i.cod_imovel, i.prioridade, i.municipio, ST_AsGeoJSON(g.geom, 6)::json AS geometria
+               FROM geometria_imovel AS g JOIN indice_imovel AS i USING (cod_imovel)
+               WHERE g.cod_imovel = %s AND ({indice.LIMITE_NO_BRASIL})""",
             (codigo,),
         ).fetchone()
     if not linha:
@@ -615,13 +619,14 @@ def status_sincronizacao() -> dict[str, Any]:
     inicio_dia = agora.replace(hour=0, minute=0, second=0, microsecond=0)
     with sicar.pool.connection() as conn:
         estados = conn.execute(
-            """SELECT e.*, (SELECT count(*) FROM municipio_ref r WHERE r.uf = e.uf) AS municipios,
+            f"""SELECT e.*, (SELECT count(*) FROM municipio_ref r WHERE r.uf = e.uf) AS municipios,
                       (SELECT count(DISTINCT ibge) FROM indice_imovel i WHERE i.uf = e.uf) AS municipios_indexados,
                       (SELECT count(*) FROM indice_imovel i WHERE i.uf = e.uf) AS imoveis,
                       (SELECT max(gerado_em) FROM resumo_municipio m WHERE m.uf = e.uf) AS resumo_em,
                       (SELECT count(*) FROM sync_checkpoint c WHERE c.uf = e.uf AND c.ciclo = %s) AS recarga_feitos,
                       (SELECT count(*) FROM sync_checkpoint c WHERE c.uf = e.uf AND c.ciclo = 'geometrias:inicial') AS municipios_geometria,
-                      (SELECT count(*) FROM geometria_imovel g WHERE g.uf = e.uf) AS geometrias,
+                      (SELECT count(*) FROM geometria_imovel g JOIN indice_imovel i USING (cod_imovel)
+                       WHERE i.uf = e.uf AND ({indice.LIMITE_NO_BRASIL})) AS geometrias,
                       (SELECT min(dia) FROM historico_imovel h WHERE h.uf = e.uf) AS historico_desde
                FROM sync_estado AS e ORDER BY e.uf""",
             (f"recarga:{hoje:%Y-%m}",),
@@ -792,9 +797,10 @@ def imovel(codigo: str) -> dict[str, Any] | None:
 
 
 LIMITE_MAPA = 8000
+LIMITE_MAPA_MUNICIPIO = 12000
 
 
-# Perfis que o mapa desenha como camada. Vão como siglas para não pesar na resposta de 8 mil limites.
+# Perfis que o mapa desenha como camada. Vão como siglas para reduzir o tamanho da resposta.
 # "Dentro de outro CAR" fica só no filtro: lotes de assentamento o marcam aos milhares e cobririam o mapa.
 CAMADAS_MAPA = {
     "embargo_ibama": "emb", "sobre_quilombo": "qui", "car_cobre_outros": "car", "car_duplicado": "car",
@@ -821,14 +827,16 @@ def mapa(filtro: FiltroFila) -> dict[str, Any]:
     if not filtro.ibge and not filtro.bbox:
         raise InvalidFilter("Escolha um município ou uma área para ver os limites.")
     where, valores = filtro.where()
+    limite = LIMITE_MAPA_MUNICIPIO if filtro.ibge and not filtro.bbox else LIMITE_MAPA
     with sicar.pool.connection() as conn:
         linhas = conn.execute(
             f"""SELECT i.cod_imovel, i.prioridade, i.condicao_grupo, i.data_criacao, i.perfis,
                        ST_AsGeoJSON(g.geom, 5)::json AS geometria
                 FROM (SELECT cod_imovel, prioridade, condicao_grupo, data_criacao, perfis FROM indice_imovel WHERE {where}) AS i
                 JOIN geometria_imovel AS g USING (cod_imovel)
+                WHERE {indice.LIMITE_NO_BRASIL}
                 ORDER BY i.prioridade DESC, i.cod_imovel LIMIT %s""",
-            [*valores, LIMITE_MAPA + 1],
+            [*valores, limite + 1],
         ).fetchall()
     hoje = date.today()
     return {
@@ -839,9 +847,9 @@ def mapa(filtro: FiltroFila) -> dict[str, Any]:
                 "geometry": linha["geometria"],
                 "properties": propriedades_mapa(linha, hoje),
             }
-            for linha in linhas[:LIMITE_MAPA]
+            for linha in linhas[:limite]
         ],
-        "truncado": len(linhas) > LIMITE_MAPA,
-        "limite": LIMITE_MAPA,
+        "truncado": len(linhas) > limite,
+        "limite": limite,
         "chamadas_sicar": 0,
     }

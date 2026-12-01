@@ -25,6 +25,8 @@ Os limites dos imóveis ficam em tarefa própria, de menor prioridade. A primeir
 docker compose run --rm sync python -m app.sync_indice --uf MA --geometrias
 ```
 
+Para conferir novamente apenas os cadastros sem limite válido, use `--recuperar-geometrias`. A rotina consulta os códigos em lotes, respeita o orçamento e registra quantos foram consultados e quantos limites foram gravados. Ao final, o recálculo remove limites inválidos antigos que ainda estejam no banco e preserva os cadastros.
+
 ## Rotina automática
 ```bash
 docker compose --profile sync up -d sync

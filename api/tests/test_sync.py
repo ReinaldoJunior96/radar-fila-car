@@ -2,9 +2,12 @@
 import os
 import unittest
 import uuid
+from contextlib import nullcontext
 from datetime import date, timedelta
+from unittest.mock import patch
 
 import psycopg
+from psycopg.rows import dict_row
 
 from app import indice, radar, sicar, sync_indice
 from app.fonte import CHANGE_PAGE_SIZE, FonteBloqueada, FonteIndisponivel, Municipio, OrcamentoEsgotado
@@ -165,6 +168,35 @@ class Sincronizacao(unittest.TestCase):
             FROM (VALUES ('A', -44, -3), ('B', 44888087, 239074544)) AS v (codigo, x, y)""")
         self.assertEqual(indice.remover_geometrias_invalidas(self.conn, UF), 1)
         self.assertEqual([l[0] for l in self.conn.execute("SELECT cod_imovel FROM geometria_imovel")], ["A"])
+
+    def test_radar_ignora_limite_legado_invalido_ate_a_limpeza(self):
+        self.carga(FonteFalsa(self.base))
+        self.conn.execute("""INSERT INTO geometria_imovel (cod_imovel, uf, ibge, geom)
+            SELECT codigo, 'MA', 1, ST_Multi(ST_MakeEnvelope(x, y, x + 1, y + 1, 4674))
+            FROM (VALUES ('A', -44, -3), ('B', 44888087, 239074544)) AS v (codigo, x, y)""")
+        filtro = radar.FiltroFila(uf=UF, ibge=1)
+        with patch.object(sicar.pool, "connection", side_effect=lambda: nullcontext(self.conn)):
+            self.conn.row_factory = dict_row
+            mapa = radar.mapa(filtro)
+            self.assertEqual([f["properties"]["codigo"] for f in mapa["features"]], ["A"])
+            self.assertEqual(mapa["limite"], 12000)
+            previa = radar.previa_exportacao(filtro)
+            self.assertEqual((previa["total"], previa["com_limite"]), (2, 1))
+            self.assertIsNone(radar.limite_imovel("B"))
+            self.assertEqual(radar.status_sincronizacao()["estados"][0]["geometrias"], 1)
+
+    def test_recuperacao_consulta_apenas_limites_ausentes_ou_invalidos(self):
+        fonte = FonteFalsa(self.base)
+        self.carga(fonte)
+        self.conn.execute("""INSERT INTO geometria_imovel (cod_imovel, uf, ibge, geom)
+            SELECT codigo, 'MA', 1, ST_Multi(ST_MakeEnvelope(x, y, x + 1, y + 1, 4674))
+            FROM (VALUES ('A', -44, -3), ('B', 44888087, 239074544)) AS v (codigo, x, y)""")
+        self.conn.commit()
+        poligono = {"type": "Polygon", "coordinates": [[[-44, -3], [-43, -3], [-43, -2], [-44, -3]]]}
+        with patch.object(fonte, "geometrias_codigos", return_value=[("C", poligono)], create=True) as consulta:
+            resultado = sync_indice.recuperar_geometrias(self.conn, fonte, UF)
+        consulta.assert_called_once_with(UF, ["B", "C", "D"])
+        self.assertEqual((resultado["status"], resultado["registros"], resultado["alterados"]), ("concluida", 3, 1))
 
     def test_mapa_diz_tempo_na_fila_e_camadas_sem_dado_pessoal(self):
         linha = {"cod_imovel": "A", "prioridade": 40, "condicao_grupo": "aguardando_analise", "data_criacao": date(2020, 1, 1),

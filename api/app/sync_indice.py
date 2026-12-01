@@ -421,6 +421,26 @@ def atualizar_geometrias(conn: Conexao, fonte: FonteCar, uf: str, nome: str | No
     return executar(conn, fonte, "geometrias", uf, nome, tarefa)
 
 
+def recuperar_geometrias(conn: Conexao, fonte: FonteCar, uf: str) -> dict[str, Any]:
+    """Consulta só os imóveis sem limite utilizável, inclusive os já conferidos."""
+    def tarefa(execucao: Execucao) -> None:
+        codigos = [row[0] for row in conn.execute(
+            f"""SELECT i.cod_imovel FROM indice_imovel AS i
+                LEFT JOIN geometria_imovel AS g USING (cod_imovel)
+                WHERE i.uf = %s AND (g.cod_imovel IS NULL OR NOT ({indice.LIMITE_NO_BRASIL}))
+                ORDER BY i.cod_imovel""",
+            (uf,),
+        ).fetchall()]
+        for inicio in range(0, len(codigos), LOTE_GEOMETRIAS):
+            lote = codigos[inicio:inicio + LOTE_GEOMETRIAS]
+            itens = _com_tolerancia(execucao, lambda: fonte.geometrias_codigos(uf, lote))
+            execucao.somar({"registros": len(lote), "alterados": indice.gravar_geometrias(conn, itens)})
+            execucao.salvar()
+            conn.commit()
+
+    return executar(conn, fonte, "geometrias", uf, "Limites ausentes ou inválidos", tarefa)
+
+
 GRAVADORES_IBAMA = {"embargos": indice.gravar_embargos, "autos": indice.gravar_autos}
 
 
@@ -585,6 +605,7 @@ def main() -> None:
     parser.add_argument("--diario", action="store_true")
     parser.add_argument("--conferir", action="store_true")
     parser.add_argument("--geometrias", action="store_true")
+    parser.add_argument("--recuperar-geometrias", action="store_true", help="Consulta apenas imóveis sem limite válido.")
     parser.add_argument("--recalcular", action="store_true")
     parser.add_argument("--ibama", action="store_true", help="Embargos e autos do IBAMA (não chama o SICAR)")
     parser.add_argument("--loop", action="store_true")
@@ -620,6 +641,8 @@ def main() -> None:
                     resultados.append(atualizar_retificacoes(conn, fonte, uf, args.municipio))
                 if args.geometrias:
                     resultados.append(atualizar_geometrias(conn, fonte, uf, args.municipio))
+                if args.recuperar_geometrias:
+                    resultados.append(recuperar_geometrias(conn, fonte, uf))
                 if args.diario:
                     resultados.append(sincronizar_diario(conn, fonte, uf))
                 if args.conferir:

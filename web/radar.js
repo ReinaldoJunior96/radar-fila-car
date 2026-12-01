@@ -611,7 +611,7 @@
     $("rd-mapa").classList.remove("carregando");
     if (!noEstado()) {
       $("rd-mapa").classList.add("carregando");
-      const dados = await api(`/api/radar/mapa?${parametros()}`).catch(() => ({ features: [] }));
+      const dados = await api(`/api/radar/mapa?${parametros()}`).catch(() => ({ features: [], falhou: true }));
       if (meu !== pedidoMapa) return;
       $("rd-mapa").classList.remove("carregando");
       dados.features = dados.features.filter((f) => noBrasil(f.geometry?.coordinates || []));
@@ -667,8 +667,15 @@
     s.reestilizar = null;
     if (!usaMunicipios && !s.dadosMapa) return null;
     const limites = usaMunicipios ? desenharMunicipios() : desenharLimites();
-    nota(s.circulos && s.foco ? "" : s.circulos ? "Os limites deste recorte ainda não estão no índice espacial; mostrando os municípios."
-      : s.dadosMapa?.truncado ? `Mostrando os ${numero(s.dadosMapa.limite)} limites de maior prioridade.` : "");
+    const dados = s.dadosMapa;
+    const semLimite = Math.max(0, s.recorte.total - (dados?.features.length ?? 0));
+    let aviso = "";
+    if (dados?.falhou) aviso = "Falha ao carregar os limites. Tente abrir o recorte novamente.";
+    else if (dados?.truncado) aviso = `Mostrando os ${numero(dados.limite)} limites de maior prioridade. Use filtros ou delimite uma área menor para explorar os demais.`;
+    else if (dados && semLimite && !(s.circulos && s.foco)) {
+      aviso = `${numero(dados.features.length)} de ${numero(s.recorte.total)} imóveis com limite disponível neste recorte.`;
+    }
+    nota(aviso);
     renderCamadas();
     renderGrafico();
     return limites;
@@ -931,7 +938,9 @@
       kpi("Municípios carregados", `${numero(e.municipios_indexados)} de ${numero(e.municipios)}`, `${numero(e.imoveis)} imóveis no índice`, medidor(e.municipios_indexados, e.municipios)),
       kpi("Chamadas hoje", `${numero(status.hoje.chamadas)} de ${numero(status.hoje.orcamento)}`, `${mb(status.hoje.bytes)} transferidos hoje`, medidor(status.hoje.chamadas, status.hoje.orcamento)),
       kpi("Desde o início", `${numero(status.totais.chamadas)} chamadas`, `${mb(status.totais.bytes)} em ${numero(status.totais.execucoes)} execuções`),
-      kpi("Índice espacial", `${numero(e.municipios_geometria)} de ${numero(e.municipios)}`, `${numero(e.geometrias)} limites de imóveis`, medidor(e.municipios_geometria, e.municipios)),
+      kpi("Imóveis com limite válido", `${numero(e.geometrias)} de ${numero(e.imoveis)}`,
+        `${numero(Math.max(0, e.imoveis - e.geometrias))} sem limite disponível · carga inicial em ${numero(e.municipios_geometria)} de ${numero(e.municipios)} municípios`,
+        medidor(e.geometrias, e.imoveis)),
       kpi("Dados do SICAR até", dataBr(e.marca), e.ultimo_diario ? `Última atualização diária em ${dataBr(e.ultimo_diario)}` : "Aguardando a primeira atualização diária"),
     ].join("");
     $("sync-etapas").innerHTML = e.tarefas.map((t) => `<li class="etapa etapa-${t.situacao}">
