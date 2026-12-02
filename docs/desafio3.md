@@ -29,7 +29,8 @@ Cada item do edital, onde ele está no sistema e como conferir. Medições no Ma
 | Chatbot com linguagem natural | Assistente em conversa, com contexto e definições da central | Aba Assistente |
 | Dados geográficos para análise | Recorte filtrado em Shapefile, GeoPackage, KML e GeoJSON; camadas do imóvel (limite, RL, APP, servidão); busca por coordenada e clique no mapa | Radar, botão Baixar e `GET /api/radar/fila/export?formato=` |
 | Cruzamento com fiscalização | Embargos e autos de infração do IBAMA cruzados com os limites, sem dados pessoais | Perfis `embargo_ibama` e `auto_ibama` |
-| Hub de conhecimento | Guias, FAQ, glossário, dicionário, metodologia, limites, biblioteca técnica, legislação | Aba Conhecimento |
+| Abrir no QGIS sem instalar nada | O download traz `abrir_no_qgis.qgs` com camadas, cores e o filtro da plataforma | [README](../README.md#o-que-o-sistema-faz) |
+| Hub de conhecimento | Guias, FAQ, glossário, dicionário, metodologia, limites, biblioteca técnica, legislação | Aba Conhecer |
 
 ## Perfil técnico pedido
 
@@ -43,7 +44,7 @@ Cada item do edital, onde ele está no sistema e como conferir. Medições no Ma
 | Arquitetura de cache | Índice local, cache do Nginx e cache das consultas sob demanda | `X-Cache-Status`, `GET /api/cache/metricas` |
 | Decisões registradas | ADRs de exportação, fontes externas e minimização de dados | [docs/adr](adr/README.md) |
 | Microsserviços | Serviços separados de API, sincronização, banco e proxy | `compose.yaml` |
-| Volume de dados | 419.401 imóveis em 1h52, com 53,8 MB | [README](../README.md) |
+| Volume de dados | 419.401 imóveis em 1h52, com 53,8 MB; estimativa para o Brasil com o mesmo método | [README](../README.md#e-o-brasil-inteiro) |
 | Privacidade e segurança | Sem dados pessoais, CSP, limites por IP | [Conformidade](conformidade.md) |
 | LGPD, e-PING, dados abertos | Seção própria | [Conformidade](conformidade.md) |
 | Aplicabilidade no portal | Versão incorporável e contrato de fonte trocável | [Integração](integracao-mgi.md) |

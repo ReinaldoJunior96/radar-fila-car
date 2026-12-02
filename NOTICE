@@ -1,0 +1,26 @@
+CAR em Recorte — Radar da Fila do CAR
+Copyright 2026 Reinaldo Junior
+
+Protótipo de código aberto inscrito no Desafio 3 do InovaCAR (Enap):
+"Ampliando o acesso aos dados do CAR".
+
+O código deste repositório, a marca (web/marca.svg e web/marca-180.png)
+e a documentação estão sob a Apache License 2.0 (arquivo LICENSE).
+
+Componentes de terceiros incluídos na imagem da interface:
+- Leaflet 1.9.4, BSD-2-Clause.
+- Roboto (@fontsource-variable/roboto 5.2.8), SIL Open Font License 1.1.
+
+Dados e mapas exibidos, que seguem as condições de cada fonte:
+- Cadastro Ambiental Rural: serviços públicos do SICAR e da Consulta Pública
+  do CAR. Os dados são declaratórios.
+- IBAMA: dados abertos de termos de embargo e autos de infração. Colunas com
+  nome, CPF ou CNPJ são descartadas na leitura.
+- Mapa de fundo: © colaboradores do OpenStreetMap (ODbL).
+- Satélite: EOxCloudless by EOX IT Services GmbH, com dados modificados do
+  Copernicus Sentinel 2024, para uso não comercial e com atribuição.
+  O uso em produção pelo governo depende de confirmar a licença ou trocar
+  a fonte (ver web/radar.js).
+
+Perfis e prioridade organizam dados públicos para triagem e não indicam
+regularidade ou irregularidade ambiental.
