@@ -59,7 +59,7 @@ def filtro_fila(
 
 @router.get("/radar/estados", summary="Nomes das unidades federativas")
 def estados() -> dict[str, Any]:
-    return {"estados": radar.ESTADOS}
+    return {"estados": radar.ESTADOS, "indexados": radar.estados_indexados()}
 
 
 @router.get("/radar/resumo", summary="Indicadores da fila por UF ou município")

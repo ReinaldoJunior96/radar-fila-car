@@ -347,7 +347,7 @@
   function renderResumo(r) {
     const p = r.perfis || {};
     const m = s.ibge ? s.base.municipio[s.ibge] : null;
-    const e = s.base.status?.estados.find((x) => x.uf === s.uf);
+    const e = (s.base.status?.estados || s.base.indexados)?.find((x) => x.uf === s.uf);
     const kpi = (valor, rotulo, dica) => `<div ${dica}><b>${valor}</b><span>${rotulo}</span></div>`;
     const territorio = m ? `${esc(m.municipio)}, ${esc(s.uf)}` : esc(nomeUf());
     $("rd-resumo").innerHTML = `<div class="rd-insp-topo"><h2>${territorio}</h2>
@@ -1482,17 +1482,18 @@
 
   async function iniciar() {
     document.fonts?.ready.then(() => s.mapa?.invalidateSize({ pan: false }));
-    const [status, perfis, estados, conhecimento] = await Promise.all([
-      api("/api/sincronizacao/status"), api("/api/perfis"), api("/api/radar/estados"), api("/api/conhecimento").catch(() => ({ glossario: [] })),
+    // O status da sincronização é pesado e só serve à aba "Sobre os dados": carrega depois, sem segurar o mapa.
+    const [perfis, estados, conhecimento] = await Promise.all([
+      api("/api/perfis"), api("/api/radar/estados"), api("/api/conhecimento").catch(() => ({ glossario: [] })),
     ]);
     const b = s.base;
-    b.status = status;
+    b.indexados = estados.indexados || [];
     b.perfis = perfis.perfis;
     b.perfil = Object.fromEntries(perfis.perfis.map((p) => [p.codigo, p]));
     b.estados = estados.estados;
     b.glossario = Object.fromEntries((conhecimento.glossario || []).map((g) => [g.termo.toLowerCase(), g.definicao]));
     b.glossario["prioridade"] = b.glossario["prioridade sugerida"];
-    const prontos = status.estados.filter((e) => e.resumo_em);
+    const prontos = b.indexados;
     if (!prontos.length) {
       mostrarErro(new Error("O índice ainda não foi carregado. Execute a sincronização; consulte docs/operacao.md."));
       return;
@@ -1502,6 +1503,7 @@
     s.iniciado = true;
     if (s.pendente) { s.ibge = s.pendente.ibge; s.f = s.pendente.f; s.pendente = null; }
     await carregarUf();
+    atualizarSync();
   }
 
   /* Usado pela navegação e pelo assistente. */

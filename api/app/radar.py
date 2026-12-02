@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import math
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -613,7 +614,35 @@ def _tarefas(estado: dict[str, Any], hoje: date, ativa: str | None) -> list[dict
     return itens
 
 
+def estados_indexados() -> list[dict[str, Any]]:
+    """Estados com índice pronto e a data dos dados. Leve: uma linha por UF, para a abertura do Radar."""
+    with sicar.pool.connection() as conn:
+        linhas = conn.execute(
+            """SELECT e.uf, e.marca, e.ultimo_diario,
+                      (SELECT max(gerado_em) FROM resumo_municipio m WHERE m.uf = e.uf) AS resumo_em
+               FROM sync_estado AS e ORDER BY e.uf"""
+        ).fetchall()
+    return [{k: _texto(v) for k, v in linha.items()} for linha in linhas if linha["resumo_em"]]
+
+
+# O status conta imóveis e limites do estado inteiro: segundos numa VPS pequena. Muda só quando a
+# sincronização roda, então uma cópia de 1 minuto basta, e uma trava evita várias contagens ao mesmo tempo.
+_STATUS_TTL = 60.0
+_status_trava = threading.Lock()
+_status_cache: tuple[float, dict[str, Any]] | None = None
+
+
 def status_sincronizacao() -> dict[str, Any]:
+    global _status_cache
+    with _status_trava:
+        if _status_cache and time.monotonic() - _status_cache[0] < _STATUS_TTL:
+            return _status_cache[1]
+        resultado = _calcular_status()
+        _status_cache = (time.monotonic(), resultado)
+        return resultado
+
+
+def _calcular_status() -> dict[str, Any]:
     agora = sync_indice.agora_brasilia()
     hoje = agora.date()
     inicio_dia = agora.replace(hour=0, minute=0, second=0, microsecond=0)
