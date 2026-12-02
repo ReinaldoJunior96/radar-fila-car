@@ -13,7 +13,6 @@
       else aba.removeAttribute("aria-current");
     }
     document.body.classList.toggle("area-radar", area === "radar");
-    document.querySelector(".state-tag").hidden = area !== "consulta";
     window.scrollTo(0, 0);
     if (area === "radar") window.Radar?.visivel();
     if (area === "conhecimento") window.Conhecimento?.abrir();

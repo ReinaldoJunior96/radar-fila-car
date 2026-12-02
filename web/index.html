@@ -6,6 +6,8 @@
     <meta name="theme-color" content="#173b32" />
     <meta name="description" content="Veja onde a análise do CAR está parada e consulte dados públicos por imóvel, perfil ou território." />
     <title>CAR em Recorte</title>
+    <link rel="icon" href="/marca.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/marca-180.png" />
     <link rel="stylesheet" href="/vendor/leaflet.css" />
     <link rel="stylesheet" href="/app.css" />
     <link rel="stylesheet" href="/radar.css" />
@@ -18,36 +20,39 @@
     <script defer src="/nav.js"></script>
   </head>
   <body class="area-radar">
-    <header class="topbar">
-      <a class="brand" href="/" aria-label="CAR em Recorte, início">
-        <span class="brand-mark" aria-hidden="true"><span></span></span>
-        <span class="brand-copy"><strong>CAR em Recorte</strong><small>Radar da fila do CAR</small></span>
-      </a>
-      <nav class="area-nav" aria-label="Áreas da aplicação">
-        <a href="#radar" data-area="radar">Radar</a>
-        <a href="#consulta" data-area="consulta">Consulta</a>
-        <a href="#credito" data-area="credito">Crédito</a>
-        <a href="#assistente" data-area="assistente">Assistente</a>
-        <a href="#conhecimento" data-area="conhecimento">Conhecimento</a>
-      </nav>
-      <div class="topbar-meta">
-        <span class="prototype-tag"><span class="tag-dot"></span>Dados públicos do SICAR</span>
-        <span class="state-tag"><span id="state-tag-name">Maranhão</span> <b id="state-tag-uf">MA</b></span>
-      </div>
+    <nav class="app-nav" aria-label="Áreas da aplicação">
+      <a class="app-marca" href="#radar" title="CAR em Recorte"><img src="/marca.svg" alt="CAR em Recorte, início" width="40" height="40" /></a>
+      <a href="#radar" data-area="radar"><svg class="app-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 12 18 6"/><circle cx="12" cy="12" r="4"/></svg><span>Radar</span></a>
+      <a href="#consulta" data-area="consulta"><svg class="app-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>Consulta</span></a>
+      <a href="#credito" data-area="credito"><svg class="app-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/></svg><span>Crédito</span></a>
+      <a href="#assistente" data-area="assistente"><svg class="app-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Assistente</span></a>
+      <a href="#conhecimento" data-area="conhecimento"><svg class="app-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/></svg><span>Conhecer</span></a>
+    </nav>
+    <header class="app-topo">
+      <img src="/marca.svg" alt="" width="30" height="30" />
+      <span><strong>CAR em Recorte</strong><small>Radar da fila do CAR</small></span>
     </header>
 
     <main id="view-radar" class="radar-view"></main>
     <main id="view-credito" hidden></main>
     <main id="view-assistente" hidden></main>
     <main id="view-conhecimento" hidden></main>
-    <main id="view-consulta" class="workspace" hidden>
-      <aside class="search-panel" aria-label="Filtros da busca">
-        <div class="panel-intro">
-          <p class="eyebrow">CONSULTA AO CAR</p>
-          <h1>Só o dado que você precisa.</h1>
-          <p class="intro-copy">Busque um imóvel, confira uma lista ou recorte o território sem baixar a base inteira.</p>
+    <main id="view-consulta" class="pagina-consulta" hidden>
+      <header class="pg-cab">
+        <div class="pg-cab-in">
+          <div>
+            <p class="eyebrow">CONSULTA AO CAR</p>
+            <h1>Só o dado que você precisa</h1>
+            <p class="pagina-intro">Busque um imóvel, confira uma lista ou recorte o território sem baixar a base inteira.</p>
+          </div>
+          <div class="pg-cab-meta">
+            <span class="pg-selo"><span class="tag-dot"></span>Dados públicos do SICAR</span>
+            <span class="state-tag"><span id="state-tag-name">Maranhão</span> <b id="state-tag-uf">MA</b></span>
+          </div>
         </div>
-
+      </header>
+      <div class="workspace">
+      <aside class="search-panel" aria-label="Filtros da busca">
         <form id="code-form" class="code-form">
           <label for="car-code">Código CAR</label>
           <div class="code-row">
@@ -203,6 +208,7 @@
           <p class="table-footnote">Os downloads incluem todos os resultados filtrados, não apenas a página aberta. Os dados são declaratórios e não atestam regularidade ambiental.</p>
         </section>
       </section>
+      </div>
     </main>
 
     <dialog id="property-dialog" class="property-dialog" aria-labelledby="property-dialog-title">

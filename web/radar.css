@@ -1,9 +1,4 @@
 :root { --serie-a: #c96f24; --serie-b: #16875f; --texto-2: #566459; }
-.area-nav { display: flex; gap: 4px; margin: 0 auto 0 34px; }
-.area-nav a { padding: 8px 12px; border-radius: 7px; color: #d1ddd5; font-size: 13px; font-weight: 600; text-decoration: none; }
-.area-nav a:hover { color: #fff; background: rgba(255,255,255,.08); }
-.area-nav a[aria-current="page"] { color: var(--forest); background: #dfe9d9; }
-.area-nav a:focus-visible { outline: 3px solid #a6c8ad; outline-offset: 2px; }
 
 .radar-card { min-width: 0; margin: 0; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .radar-nota { margin: 4px 0 0; color: var(--texto-2); font-size: 12.5px; line-height: 1.5; }
@@ -31,8 +26,8 @@ tr.selecionado { background: #fbf1e6; }
 .perfil.ativo { border-color: var(--forest-2); color: #fff; background: var(--forest-2); }
 .perfil:disabled { cursor: default; color: #8a958c; background: #f7f8f6; }
 
-.pagina-estreita { max-width: 860px; margin: 0 auto; padding: 34px 20px 54px; font-size: 14px; }
-.pagina-estreita.larga { max-width: 1120px; }
+.pagina-estreita { max-width: 1120px; margin: 0 auto; padding: 24px 32px 54px; font-size: 14px; }
+.pagina-conversa > * { max-width: 860px; }
 .pagina-intro { margin: 9px 0 18px; color: var(--texto-2); font-size: 15px; line-height: 1.5; }
 .assistente-form { display: flex; gap: 8px; }
 .assistente-form input, .saber-busca { flex: 1; width: 100%; min-width: 0; height: 46px; padding: 0 13px; border: 1px solid #c7d3c9; border-radius: 8px; background: #fff; font-size: 15px; }
@@ -67,7 +62,6 @@ body.embed { background: #fff; }
   .brand-copy small, .prototype-tag { display: none; }
 }
 @media (max-width: 700px) {
-  .topbar { height: auto; flex-wrap: wrap; gap: 6px; padding: 9px 12px; }
   .area-nav { order: 3; width: 100%; margin: 0; overflow-x: auto; }
   .area-nav { justify-content: space-between; gap: 2px; }
   .area-nav a { flex: none; padding: 7px 5px; font-size: 12px; }
@@ -75,8 +69,9 @@ body.embed { background: #fff; }
   .radar-kpi strong { font-size: 23px; }
   .radar-card { padding: 14px; }
   .radar-titulo-linha { flex-wrap: wrap; }
-  .pagina-estreita { padding: 22px 12px 38px; }
+  .pagina-estreita { padding: 18px 16px 38px; }
   .assistente-form { flex-direction: column; }
+  .assistente-form input { flex: none; }
   .assistente-form .primary-button { min-height: 44px; }
 }
 
@@ -132,7 +127,8 @@ body.embed { background: #fff; }
 .linha-eventos time { min-width: 78px; color: var(--texto-2); font-variant-numeric: tabular-nums; }
 
 /* Crédito */
-.pagina-estreita.larga .radar-card { margin-top: 14px; }
+.pagina-estreita .radar-card { margin-top: 14px; }
+.pagina-estreita > .radar-card:first-child { margin-top: 0; }
 .credito-form label[for] { display: block; margin-bottom: 6px; color: #32443a; font-size: 12.5px; font-weight: 650; }
 .credito-form textarea { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid #c7d3c9; border-radius: 8px; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
 .credito-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
@@ -184,7 +180,6 @@ body.embed { background: #fff; }
 }
 .radar-view[hidden], .radar-view [hidden] { display: none !important; }
 body.embed .radar-view { --rd-nav: 0px; }
-body.area-radar .topbar { display: none; }
 .radar-view h2, .radar-view h3, .radar-view h4 { margin: 0; font-family: inherit; color: inherit; }
 .radar-view button, .radar-view select { font-family: inherit; }
 .rd-app { position: absolute; inset: 0; }
@@ -199,7 +194,7 @@ body.area-radar .topbar { display: none; }
 }
 .rd-fl select { color-scheme: dark; color: var(--rd-tinta); }
 .rd-fl option, .rd-fl optgroup { color: #f1f5ef; background: #14231e; }
-.rd-fl button:focus-visible, .rd-fl input:focus-visible, .rd-fl select:focus-visible, .rd-nav a:focus-visible, button.rd-fl:focus-visible { outline: 3px solid #a6c8ad; outline-offset: -2px; }
+.rd-fl button:focus-visible, .rd-fl input:focus-visible, .rd-fl select:focus-visible, button.rd-fl:focus-visible { outline: 3px solid #a6c8ad; outline-offset: -2px; }
 
 /* Mapa */
 .rd-mapa { position: absolute; inset: 0 0 0 var(--rd-nav); z-index: 0; background: #fff; font-family: inherit; }
@@ -212,11 +207,6 @@ body.area-radar .topbar { display: none; }
 .rd-mapa .leaflet-control-attribution a { color: #1c5a44; }
 
 /* Navegação entre as áreas */
-.rd-nav { position: absolute; left: 0; top: 0; bottom: 0; z-index: 12; display: flex; flex-direction: column; align-items: center; gap: 4px; width: var(--rd-nav); padding: 16px 0; color: #b9c6bb; background: #14231e; }
-.rd-nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 68px; height: 58px; border-radius: 8px; color: inherit; font-size: 11.5px; text-decoration: none; }
-.rd-nav a:hover { color: #fff; background: #ffffff0f; }
-.rd-nav a[aria-current="page"] { color: #fff; background: #ffffff1f; }
-.rd-nav .rd-marca-app { height: 44px; margin-bottom: 10px; }
 
 /* Topo: busca, fundo do mapa, lista e baixar */
 .rd-topo { position: absolute; left: var(--rd-esq); right: 344px; top: 20px; z-index: 11; display: flex; gap: 10px; pointer-events: none; }
@@ -507,9 +497,6 @@ button.rd-hbarra:hover { background: #ffffff0d; }
 @media (max-width: 900px), (max-height: 520px) {
   .radar-view { --rd-nav: 0px; --rd-esq: 12px; --rd-pe: calc(72px + env(safe-area-inset-bottom)); }
   body.embed .radar-view { --rd-pe: 0px; }
-  .rd-nav { left: 0; right: 0; top: auto; bottom: 0; flex-direction: row; justify-content: space-around; gap: 0; width: auto; height: var(--rd-pe); padding: 5px 4px calc(8px + env(safe-area-inset-bottom)); }
-  .rd-nav a { flex: 1; max-width: 84px; }
-  .rd-nav .rd-marca-app { display: none; }
   .rd-mapa .leaflet-bottom { bottom: var(--rd-pe); }
   .rd-mapa .leaflet-control-attribution { font-size: 10px; line-height: 1.35; }
   .rd-zoom, .rd-so-pc { display: none !important; }
@@ -579,9 +566,6 @@ button.rd-hbarra:hover { background: #ffffff0d; }
 /* Celular deitado: pouca altura, então a navegação volta para o lado e as folhas abrem à direita */
 @media (max-height: 520px) and (min-width: 600px) {
   .radar-view { --rd-nav: 60px; --rd-esq: 72px; --rd-pe: 0px; }
-  .rd-nav { top: 0; right: auto; bottom: 0; flex-direction: column; justify-content: center; width: var(--rd-nav); height: auto; padding: 4px 0; }
-  .rd-nav a { flex: none; width: 56px; height: 56px; }
-  .rd-nav span { font-size: 11px; }
   .rd-topo { right: 12px; display: flex; gap: 8px; }
   .rd-barra { flex: 1 1 auto; }
   .rd-seg { position: static; padding: 2px; background: #ffffff17; box-shadow: none; outline: 0; }

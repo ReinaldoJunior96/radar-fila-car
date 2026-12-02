@@ -199,14 +199,11 @@
   };
   const ic = (nome) => `<svg class="rd-ic" viewBox="0 0 24 24" aria-hidden="true">${ICONES[nome]}</svg>`;
   const INCORPORADO = document.body.classList.contains("embed");
-  const navegacao = [["radar", "Radar", "radar"], ["consulta", "Consulta", "busca"], ["credito", "Crédito", "credito"], ["assistente", "Assistente", "chat"], ["conhecimento", "Conhecer", "livro"]]
-    .map(([area, texto, icone]) => `<a href="#${area}"${area === "radar" ? ' aria-current="page"' : ""}>${ic(icone)}<span>${texto}</span></a>`).join("");
 
   raiz.innerHTML = `
     <div class="rd-app" id="rd-painel" data-folha="">
       <h1 class="sr-only">Radar da fila do CAR</h1>
       <div id="rd-mapa" class="rd-mapa" aria-label="Mapa dos imóveis"></div>
-      ${INCORPORADO ? "" : `<nav class="rd-nav" aria-label="Áreas"><a class="rd-marca-app" href="/" aria-label="CAR em Recorte, início"><span class="brand-mark" aria-hidden="true"><span></span></span></a>${navegacao}</nav>`}
 
       <div class="rd-topo">
         <div class="rd-fl rd-barra">
@@ -552,7 +549,7 @@
   function margens() {
     const mapa = $("rd-mapa").getBoundingClientRect();
     const visivel = (sel) => { const el = raiz.querySelector(sel); return el && el.offsetParent !== null ? el.getBoundingClientRect() : null; };
-    const barra = visivel(".rd-barra"), dir = visivel(".rd-cam") || visivel(".rd-graf"), insp = visivel(".rd-insp"), nav = visivel(".rd-nav");
+    const barra = visivel(".rd-barra"), dir = visivel(".rd-cam") || visivel(".rd-graf"), insp = visivel(".rd-insp"), nav = (() => { const el = document.querySelector(".app-nav"); return el && el.offsetParent !== null ? el.getBoundingClientRect() : null; })();
     const navLateral = nav && nav.height > nav.width;
     const esq = (navLateral ? nav.width : 0) + 24;
     const base = nav && !navLateral ? nav.height + 40 : 40;

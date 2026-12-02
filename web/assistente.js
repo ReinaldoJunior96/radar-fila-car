@@ -13,10 +13,9 @@
     "Cadastros aguardando regularização acima de 100 hectares",
   ];
   raiz.innerHTML = `
-    <div class="pagina-estreita">
-      <p class="eyebrow">ASSISTENTE</p>
-      <div class="radar-titulo-linha"><h1>Pergunte sobre a fila do CAR</h1><button id="assistente-nova" class="secondary-button" type="button">Nova conversa</button></div>
-      <p class="pagina-intro">As respostas vêm do índice local e da central de conhecimento. O assistente mostra os filtros que entendeu, não inventa dados e lembra a pergunta anterior: comece com “e”, “só” ou “agora” para refinar.</p>
+    <header class="pg-cab"><div class="pg-cab-in"><div><p class="eyebrow">ASSISTENTE</p><h1>Pergunte sobre a fila do CAR</h1>
+      <p class="pagina-intro">As respostas vêm do índice local e da central de conhecimento. O assistente mostra os filtros que entendeu, não inventa dados e lembra a pergunta anterior: comece com “e”, “só” ou “agora” para refinar.</p></div><button id="assistente-nova" class="pg-botao" type="button">Nova conversa</button></div></header>
+    <div class="pagina-estreita pagina-conversa">
       <div id="assistente-conversa" class="conversa" aria-live="polite"></div>
       <form id="assistente-form" class="assistente-form"><label class="sr-only" for="assistente-q">Sua pergunta</label>
         <input id="assistente-q" maxlength="300" autocomplete="off" placeholder="Ex.: quantos imóveis estão na fila há mais de 10 anos?" /><button class="primary-button" type="submit">Perguntar</button></form>

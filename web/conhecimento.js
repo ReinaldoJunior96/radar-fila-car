@@ -26,7 +26,8 @@
     raiz.querySelector("#saber-corpo").innerHTML = secoes.map(([id, titulo, corpo]) => secao(id, titulo, corpo)).join("");
   }
 
-  raiz.innerHTML = `<div class="pagina-estreita larga"><p class="eyebrow">CENTRAL DE CONHECIMENTO</p><h1>Entenda os dados e o método</h1>
+  raiz.innerHTML = `<header class="pg-cab"><div class="pg-cab-in"><div><p class="eyebrow">CENTRAL DE CONHECIMENTO</p><h1>Entenda os dados e o método</h1>
+      <p class="pagina-intro">Guias, perguntas frequentes, glossário, dicionário de dados, metodologia e as normas por trás de cada número.</p></div></div></header><div class="pagina-estreita">
     <label class="sr-only" for="saber-busca">Buscar na central</label><input id="saber-busca" class="saber-busca" type="search" placeholder="Buscar por termo, campo ou norma" />
     <p id="saber-resultado" class="radar-nota" aria-live="polite"></p><nav id="saber-indice" class="saber-indice" aria-label="Seções"></nav><div id="saber-corpo"></div></div>`;
 

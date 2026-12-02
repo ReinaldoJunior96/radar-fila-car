@@ -11,9 +11,9 @@
   let ultimo = [];
 
   raiz.innerHTML = `
-    <div class="pagina-estreita larga">
-      <p class="eyebrow">CRÉDITO RURAL</p><h1>Verifique imóveis antes da análise de crédito</h1>
-      <p class="pagina-intro">Cole até ${numero(LIMITE)} códigos CAR. A resposta vem do índice local, sem baixar arquivos do SICAR, e mostra os pontos públicos que merecem conferência.</p>
+    <header class="pg-cab"><div class="pg-cab-in"><div><p class="eyebrow">CRÉDITO RURAL</p><h1>Verifique imóveis antes da análise de crédito</h1>
+      <p class="pagina-intro">Cole até ${numero(LIMITE)} códigos CAR. A resposta vem do índice local, sem baixar arquivos do SICAR, e mostra os pontos públicos que merecem conferência.</p></div></div></header>
+    <div class="pagina-estreita">
       <form id="credito-form" class="radar-card credito-form">
         <label for="credito-codigos">Códigos CAR, um por linha ou separados por vírgula</label>
         <textarea id="credito-codigos" rows="6" spellcheck="false" placeholder="MA-2105401-..."></textarea>
